@@ -1,0 +1,8 @@
+{
+  "name": "AI QA Engineer",
+  "description": "Autonomous QA agent that explores web apps in a real browser with Playwright, generates and runs test cases, judges results with Gemini, and produces self-contained HTML bug reports with screenshots.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

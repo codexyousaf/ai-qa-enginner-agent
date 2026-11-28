@@ -1,0 +1,138 @@
+import "dotenv/config";
+import fs from "node:fs";
+import path from "node:path";
+import express, { type Request, type Response } from "express";
+import { loadLatestEvalResults, loadPlantedBugs, runEvalBenchmark } from "./src/agent/evalRunner.ts";
+import { runQaSession } from "./src/agent/runner.ts";
+import type { ProgressEvent, RunReport } from "./src/agent/types.ts";
+
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = "0.0.0.0";
+
+function sendSse(res: Response, event: ProgressEvent): void {
+  res.write(`data: ${JSON.stringify(event)}\n\n`);
+}
+
+async function createApp() {
+  const app = express();
+  app.use(express.json({ limit: "2mb" }));
+
+  // Serve the built-in buggy target app (TaskBox) so users can test immediately
+  app.use("/target-app", express.static(path.resolve("target_app")));
+
+  // Serve generated HTML reports & screenshots
+  fs.mkdirSync(path.resolve("reports/screenshots"), { recursive: true });
+  app.use("/reports", express.static(path.resolve("reports")));
+
+  app.get("/api/health", (_req: Request, res: Response) => {
+    res.json({ ok: true });
+  });
+
+  app.get("/api/runs", (_req: Request, res: Response) => {
+    const reportsDir = path.resolve("reports");
+    if (!fs.existsSync(reportsDir)) {
+      return res.json([]);
+    }
+    const files = fs
+      .readdirSync(reportsDir)
+      .filter((f) => f.startsWith("run_") && f.endsWith(".json"))
+      .sort()
+      .reverse()
+      .slice(0, 15);
+
+    const runs: Array<Partial<RunReport>> = [];
+    for (const file of files) {
+      try {
+        const parsed = JSON.parse(
+          fs.readFileSync(path.join(reportsDir, file), "utf-8")
+        ) as RunReport;
+        runs.push(parsed);
+      } catch {
+        // Ignore malformed log files
+      }
+    }
+    res.json(runs);
+  });
+
+  app.post("/api/run", async (req: Request, res: Response) => {
+    const targetUrl = typeof req.body?.url === "string" ? req.body.url.trim() : "";
+    if (!targetUrl) {
+      return res.status(400).json({ error: "A valid target URL is required." });
+    }
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders();
+
+    try {
+      await runQaSession(targetUrl, {
+        maxExploreSteps: 10,
+        maxTests: 8,
+        onProgress: (ev) => sendSse(res, ev),
+      });
+    } catch (err) {
+      sendSse(res, {
+        type: "error",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      res.end();
+    }
+  });
+
+  app.get("/api/eval/latest", (_req: Request, res: Response) => {
+    res.json({
+      bugs: loadPlantedBugs(),
+      latest: loadLatestEvalResults(),
+    });
+  });
+
+  app.post("/api/eval", async (req: Request, res: Response) => {
+    const targetUrl = typeof req.body?.url === "string" ? req.body.url.trim() : "";
+    const runsCount = Math.min(3, Math.max(1, Number(req.body?.runs) || 3));
+    if (!targetUrl) {
+      return res.status(400).json({ error: "A valid target URL is required." });
+    }
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders();
+
+    try {
+      await runEvalBenchmark(targetUrl, runsCount, (ev) => sendSse(res, ev));
+    } catch (err) {
+      sendSse(res, {
+        type: "error",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      res.end();
+    }
+  });
+
+  if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve("dist");
+    app.use(express.static(distDir));
+    app.get("*", (_req: Request, res: Response) => {
+      res.sendFile(path.join(distDir, "index.html"));
+    });
+  }
+
+  app.listen(PORT, HOST, () => {
+    console.log(`AI QA Engineer server listening on http://${HOST}:${PORT}`);
+  });
+}
+
+createApp().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});
