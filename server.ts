@@ -38,7 +38,7 @@ async function createApp() {
       .filter((f) => f.startsWith("run_") && f.endsWith(".json"))
       .sort()
       .reverse()
-      .slice(0, 15);
+      .slice(0, 20);
 
     const runs: Array<Partial<RunReport>> = [];
     for (const file of files) {
@@ -56,6 +56,7 @@ async function createApp() {
 
   app.post("/api/run", async (req: Request, res: Response) => {
     const targetUrl = typeof req.body?.url === "string" ? req.body.url.trim() : "";
+    const iterations = Math.min(10, Math.max(1, Math.floor(Number(req.body?.iterations) || 1)));
     if (!targetUrl) {
       return res.status(400).json({ error: "A valid target URL is required." });
     }
@@ -66,11 +67,30 @@ async function createApp() {
     res.flushHeaders();
 
     try {
-      await runQaSession(targetUrl, {
-        maxExploreSteps: 10,
-        maxTests: 8,
-        onProgress: (ev) => sendSse(res, ev),
-      });
+      for (let iter = 1; iter <= iterations; iter++) {
+        if (iterations > 1) {
+          sendSse(res, {
+            type: "status",
+            message: `Starting iteration ${iter}/${iterations}...`,
+            data: { iteration: iter, totalIterations: iterations },
+          });
+        }
+
+        await runQaSession(targetUrl, {
+          maxExploreSteps: 10,
+          maxTests: 8,
+          onProgress: (ev) => {
+            if (iterations > 1 && ev.type !== "complete") {
+              sendSse(res, {
+                ...ev,
+                message: `[Run ${iter}/${iterations}] ${ev.message}`,
+              });
+            } else {
+              sendSse(res, ev);
+            }
+          },
+        });
+      }
     } catch (err) {
       sendSse(res, {
         type: "error",

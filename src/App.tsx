@@ -11,6 +11,15 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import type {
   EvalBug,
   EvalResults,
@@ -32,16 +41,18 @@ function getDefaultTargetUrl(): string {
 function severityTextClass(severity: string): string {
   switch (severity) {
     case "high":
-      return "text-red-700";
+      return "text-[#E11D48]";
     case "medium":
-      return "text-amber-700";
+      return "text-[#B45309]";
     default:
-      return "text-sky-700";
+      return "text-[#1E4C80]";
   }
 }
 
 export default function App() {
   const [url, setUrl] = useState<string>(getDefaultTargetUrl);
+  const [iterations, setIterations] = useState<number>(1);
+  const [activeIteration, setActiveIteration] = useState<number>(0);
   const [isRunning, setIsRunning] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("report");
@@ -162,26 +173,41 @@ export default function App() {
 
   async function handleRunAgent() {
     if (!url.trim() || isRunning || isEvaluating) return;
+    const count = Math.min(10, Math.max(1, Math.floor(iterations) || 1));
     setIsRunning(true);
+    setActiveIteration(1);
     setErrorMsg(null);
     setLogs([]);
     setActiveTab("report");
 
     try {
-      await streamSseEndpoint("/api/run", { url: url.trim() }, (event) => {
-        setLogs((prev) => [...prev, event]);
-        if (event.type === "error") {
-          setErrorMsg(event.message);
-        } else if (event.type === "complete" && event.data) {
-          const report = event.data as RunReport;
-          setCurrentReport(report);
-          setPastRuns((prev) => [report, ...prev.filter((r) => r.id !== report.id)]);
+      await streamSseEndpoint(
+        "/api/run",
+        { url: url.trim(), iterations: count },
+        (event) => {
+          setLogs((prev) => [...prev, event]);
+          if (
+            event.type === "status" &&
+            event.data &&
+            typeof event.data === "object" &&
+            "iteration" in event.data
+          ) {
+            const iterNum = Number((event.data as { iteration?: number }).iteration);
+            if (iterNum > 0) setActiveIteration(iterNum);
+          } else if (event.type === "error") {
+            setErrorMsg(event.message);
+          } else if (event.type === "complete" && event.data) {
+            const report = event.data as RunReport;
+            setCurrentReport(report);
+            setPastRuns((prev) => [report, ...prev.filter((r) => r.id !== report.id)]);
+          }
         }
-      });
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setIsRunning(false);
+      setActiveIteration(0);
     }
   }
 
@@ -227,16 +253,43 @@ export default function App() {
     });
   }, [currentReport, verdictFilter, searchQuery]);
 
+  const durationTrendData = useMemo(() => {
+    return pastRuns
+      .slice(0, 10)
+      .reverse()
+      .map((run, idx) => ({
+        index: idx + 1,
+        label: new Date(run.started).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+        durationSec: Number(((run.duration_ms || 0) / 1000).toFixed(2)),
+        tests: run.summary?.total ?? 0,
+        bugs: run.summary?.failed ?? 0,
+      }));
+  }, [pastRuns]);
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="relative min-h-screen overflow-x-hidden text-[#081426]">
+      {/* Atmospheric glacial-blue and coral-glow ambient backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-10"
+        style={{
+          background:
+            "radial-gradient(circle at 82% 24%, rgba(255, 94, 126, 0.24) 0%, rgba(11, 31, 58, 0.14) 26%, rgba(141, 187, 232, 0.35) 55%, rgba(237, 244, 252, 0.92) 100%)",
+        }}
+      />
+
       {/* Three-Zone Top Bar */}
-      <header className="border-b border-slate-200 bg-white">
+      <header className="sticky top-0 z-30 border-b border-white/70 bg-[#EFF5FC]/80 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-8 px-6">
-          <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+          <span className="text-base font-semibold tracking-tight text-[#081426] whitespace-nowrap shrink-0">
             AI QA Engineer
           </span>
 
-          <nav className="flex items-center gap-6 overflow-x-auto text-sm font-medium">
+          <nav className="flex items-center gap-7 overflow-x-auto text-sm font-medium">
             {(
               [
                 { id: "report", label: "Bug Report" },
@@ -251,8 +304,8 @@ export default function App() {
                 onClick={() => setActiveTab(tab.id)}
                 className={`border-b-2 py-4 text-sm transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none ${
                   activeTab === tab.id
-                    ? "border-slate-900 font-semibold text-slate-900"
-                    : "border-transparent text-slate-500 hover:text-slate-900"
+                    ? "border-[#FF5E7E] font-semibold text-[#081426]"
+                    : "border-transparent text-[#355070] hover:text-[#081426]"
                 }`}
               >
                 {tab.label}
@@ -266,16 +319,16 @@ export default function App() {
                 href={`/${currentReport.report_html_path}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#BDD6EE] bg-white/85 px-3.5 py-1.5 text-xs font-semibold text-[#081426] transition-colors hover:bg-white whitespace-nowrap shrink-0"
               >
                 Open HTML Report
-                <ExternalLink className="h-3.5 w-3.5" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#355070]" />
               </a>
             ) : (
               <button
                 type="button"
                 onClick={() => setActiveTab("target")}
-                className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0"
+                className="rounded-lg border border-[#BDD6EE] bg-white/85 px-3.5 py-1.5 text-xs font-semibold text-[#081426] transition-colors hover:bg-white whitespace-nowrap shrink-0"
               >
                 Inspect Target App
               </button>
@@ -286,19 +339,19 @@ export default function App() {
 
       <div className="mx-auto flex max-w-[1440px] flex-col lg:flex-row">
         {/* Left Workspace Sidebar: Live Agent Log & Run History */}
-        <aside className="w-full border-b border-slate-200 bg-white lg:min-h-[calc(100vh-3.5rem)] lg:w-80 lg:shrink-0 lg:border-r lg:border-b-0">
-          <div className="border-b border-slate-200 p-4">
+        <aside className="w-full border-b border-white/70 bg-white/60 backdrop-blur-md lg:min-h-[calc(100vh-3.5rem)] lg:w-80 lg:shrink-0 lg:border-r lg:border-b-0">
+          <div className="border-b border-[#D6E6F5] p-4">
             <div className="mb-2.5 flex items-center justify-between">
-              <h2 className="text-xs font-semibold tracking-wide text-slate-500">
+              <h2 className="text-xs font-semibold tracking-wide text-[#355070]">
                 Live Agent Log
               </h2>
               {(isRunning || isEvaluating) && (
-                <span className="text-xs font-medium text-blue-700">Running</span>
+                <span className="text-xs font-semibold text-[#FF5E7E]">Running</span>
               )}
             </div>
-            <div className="h-72 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-200">
+            <div className="h-72 overflow-y-auto rounded-xl border border-[#1E3B63] bg-[#081426] p-3 font-mono text-xs leading-relaxed text-[#E2EDF9]">
               {logs.length === 0 ? (
-                <p className="text-slate-400">
+                <p className="text-[#8AA8CA]">
                   Run the agent to watch exploration steps, test generation, and judge verdicts stream live.
                 </p>
               ) : (
@@ -307,17 +360,17 @@ export default function App() {
                     <span
                       className={
                         entry.type === "error"
-                          ? "text-red-400"
+                          ? "text-[#FF7A93]"
                           : entry.type === "complete"
-                            ? "font-semibold text-emerald-400"
+                            ? "font-semibold text-[#6EE7B7]"
                             : entry.type === "test_result"
-                              ? "text-amber-300"
-                              : "text-sky-300"
+                              ? "text-[#FCD34D]"
+                              : "text-[#93C5FD]"
                       }
                     >
                       {entry.type}
                     </span>
-                    <span className="text-slate-500"> · </span>
+                    <span className="text-[#4F6D91]"> · </span>
                     <span>{entry.message}</span>
                   </div>
                 ))
@@ -327,14 +380,14 @@ export default function App() {
           </div>
 
           <div className="p-4">
-            <h2 className="mb-3 text-xs font-semibold tracking-wide text-slate-500">
+            <h2 className="mb-3 text-xs font-semibold tracking-wide text-[#355070]">
               Recent Runs
             </h2>
             {pastRuns.length === 0 ? (
-              <p className="text-xs text-slate-500">No saved runs yet.</p>
+              <p className="text-xs text-[#4C688A]">No saved runs yet.</p>
             ) : (
-              <div className="divide-y divide-slate-100 border-t border-b border-slate-100">
-                {pastRuns.slice(0, 8).map((run) => {
+              <div className="divide-y divide-[#DCEAF7] border-t border-b border-[#DCEAF7]">
+                {pastRuns.slice(0, 15).map((run) => {
                   const selected = currentReport?.id === run.id;
                   return (
                     <button
@@ -344,17 +397,17 @@ export default function App() {
                         setCurrentReport(run);
                         setActiveTab("report");
                       }}
-                      className={`w-full px-2 py-2.5 text-left transition-colors ${
-                        selected ? "bg-slate-100" : "hover:bg-slate-50"
+                      className={`w-full px-2.5 py-2.5 text-left transition-colors ${
+                        selected ? "bg-white/90" : "hover:bg-white/55"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-900">
+                      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#081426]">
                         <span className="truncate">{run.url}</span>
-                        <span className="shrink-0 font-mono tabular-nums text-red-700">
+                        <span className="shrink-0 font-mono tabular-nums text-[#E11D48]">
                           {run.summary?.failed ?? 0} bugs
                         </span>
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500 tabular-nums">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#4C688A] tabular-nums">
                         <span>{new Date(run.started).toLocaleTimeString()}</span>
                         <span aria-hidden="true">·</span>
                         <span>{run.summary?.total ?? 0} tests</span>
@@ -369,80 +422,137 @@ export default function App() {
 
         {/* Main Workspace Content */}
         <main className="min-w-0 flex-1 p-6">
-          {/* Action Toolbar */}
-          <section className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
-            <div className="flex flex-col gap-3 md:flex-row md:items-end">
-              <div className="flex-1">
-                <label
-                  htmlFor="target-url"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
-                >
-                  Target Application URL
-                </label>
-                <input
-                  id="target-url"
-                  type="url"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="http://127.0.0.1:3000/target-app/index.html"
-                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleRunAgent}
-                  disabled={isRunning || isEvaluating}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-blue-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  {isRunning ? (
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Play className="h-4 w-4" />
-                  )}
-                  {isRunning ? "Running QA..." : "Run QA Agent"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleRunEval(3)}
-                  disabled={isRunning || isEvaluating}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  {isEvaluating ? (
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Trophy className="h-4 w-4 text-amber-600" />
-                  )}
-                  {isEvaluating ? "Evaluating..." : "Run 3x Eval"}
-                </button>
-              </div>
+          {/* Glacial Hero + Launch Command Strip */}
+          <section className="relative mb-6 overflow-hidden rounded-2xl border border-white/80 bg-gradient-to-br from-[#F4F9FF]/95 via-[#E2EFFB]/90 to-[#B8D7F4]/85 p-6 shadow-sm backdrop-blur-md">
+            {/* Fluted-glass + Midnight/Coral Sphere Motif (pure CSS, right side) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 hidden w-72 overflow-hidden xl:block"
+            >
+              {/* Luminous blue-to-coral orb */}
+              <div
+                className="absolute -right-12 top-1/2 h-64 w-64 -translate-y-1/2 rounded-full"
+                style={{
+                  background:
+                    "radial-gradient(circle at 28% 36%, #FF6B86 0%, #3E6D9C 42%, #081426 78%, #DDEDFC 100%)",
+                  boxShadow: "inset -18px -12px 36px rgba(255,255,255,0.65)",
+                }}
+              />
+              {/* Vertical fluted glass refraction bars */}
+              <div className="fluted-glass absolute inset-y-0 left-0 w-32 border-l border-white/50" />
             </div>
 
-            {errorMsg && (
-              <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{errorMsg}</span>
+            <div className="relative z-10 max-w-4xl">
+              <h1 className="text-3xl leading-[1.08] tracking-tight text-[#081426] sm:text-4xl">
+                <span className="font-light">Autonomous</span>{" "}
+                <span className="italic font-semibold">QA Intelligence</span>
+              </h1>
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#355070]">
+                Explore web interfaces in a live browser, synthesize adversarial test cases, and capture reproducible bug evidence automatically.
+              </p>
+
+              <div className="mt-5 flex flex-col gap-3 md:flex-row md:items-end">
+                <div className="flex-1">
+                  <label
+                    htmlFor="target-url"
+                    className="mb-1.5 block text-xs font-semibold text-[#233E5E]"
+                  >
+                    Target Application URL
+                  </label>
+                  <input
+                    id="target-url"
+                    type="url"
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder="http://127.0.0.1:3000/target-app/index.html"
+                    className="w-full rounded-lg border border-[#BDD6EE] bg-white/90 px-3.5 py-2.5 text-sm text-[#081426] placeholder:text-[#6B86A6] focus:border-[#FF5E7E] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-end gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="run-iterations"
+                      className="mb-1.5 block text-xs font-semibold text-[#233E5E]"
+                    >
+                      Runs
+                    </label>
+                    <input
+                      id="run-iterations"
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={iterations}
+                      disabled={isRunning || isEvaluating}
+                      onChange={(e) =>
+                        setIterations(
+                          Math.min(10, Math.max(1, Math.floor(Number(e.target.value) || 1)))
+                        )
+                      }
+                      className="h-10 w-20 rounded-lg border border-[#BDD6EE] bg-white/90 px-3 font-mono text-sm tabular-nums text-[#081426] focus:border-[#FF5E7E] focus:bg-white focus:outline-none disabled:opacity-50"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleRunAgent}
+                    disabled={isRunning || isEvaluating}
+                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#FF5E7E] px-5 text-sm font-semibold text-white shadow-[0_8px_20px_-6px_rgba(255,94,126,0.6)] transition-all hover:bg-[#F04468] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    {isRunning ? (
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Play className="h-4 w-4" />
+                    )}
+                    {isRunning
+                      ? iterations > 1
+                        ? `Running ${activeIteration}/${iterations}...`
+                        : "Running QA..."
+                      : iterations > 1
+                        ? `Run QA Agent (${iterations}x)`
+                        : "Run QA Agent"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleRunEval(3)}
+                    disabled={isRunning || isEvaluating}
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#BDD6EE] bg-white/90 px-4 text-sm font-semibold text-[#081426] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    {isEvaluating ? (
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trophy className="h-4 w-4 text-[#FF5E7E]" />
+                    )}
+                    {isEvaluating ? "Evaluating..." : "Run 3x Eval"}
+                  </button>
+                </div>
               </div>
-            )}
+
+              {errorMsg && (
+                <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#FDA4AF] bg-[#FFF1F2]/95 px-3.5 py-2.5 text-sm text-[#9F1239]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+            </div>
           </section>
 
           {activeTab === "report" && (
             <div className="space-y-6">
               {!currentReport ? (
-                <div className="rounded-xl border border-slate-200 bg-white p-12 text-center">
-                  <h2 className="text-base font-semibold text-slate-900">
+                <div className="rounded-2xl border border-white/80 bg-white/80 p-12 text-center backdrop-blur-md">
+                  <h2 className="text-base font-semibold text-[#081426]">
                     No QA run selected
                   </h2>
-                  <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+                  <p className="mx-auto mt-1 max-w-md text-sm text-[#355070]">
                     Enter any web app URL above or test the built-in TaskBox app to generate tests, run Playwright, and inspect bug screenshots.
                   </p>
                   <button
                     type="button"
                     onClick={handleRunAgent}
                     disabled={isRunning || isEvaluating}
-                    className="mt-4 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                    className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#FF5E7E] px-5 py-2 text-sm font-semibold text-white shadow-[0_8px_20px_-6px_rgba(255,94,126,0.55)] hover:bg-[#F04468] disabled:opacity-50"
                   >
                     <Play className="h-4 w-4" />
                     Run First QA Check
@@ -451,92 +561,165 @@ export default function App() {
               ) : (
                 <>
                   {/* Metrics Strip */}
-                  <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-3 xl:grid-cols-6">
-                    <div className="bg-white p-4">
-                      <div className="text-xs font-medium text-slate-500">Tests Executed</div>
-                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900">
+                  <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/80 bg-[#D6E6F5] shadow-xs sm:grid-cols-3 xl:grid-cols-6">
+                    <div className="bg-white/85 p-4 backdrop-blur-sm">
+                      <div className="text-xs font-medium text-[#355070]">Tests Executed</div>
+                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#081426]">
                         {currentReport.summary.total}
                       </div>
                     </div>
-                    <div className="bg-white p-4">
-                      <div className="text-xs font-medium text-slate-500">Bugs Found</div>
-                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-red-600">
+                    <div className="bg-white/85 p-4 backdrop-blur-sm">
+                      <div className="text-xs font-medium text-[#355070]">Bugs Found</div>
+                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#E11D48]">
                         {currentReport.summary.failed}
                       </div>
                     </div>
-                    <div className="bg-white p-4">
-                      <div className="text-xs font-medium text-slate-500">Passed</div>
-                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-600">
+                    <div className="bg-white/85 p-4 backdrop-blur-sm">
+                      <div className="text-xs font-medium text-[#355070]">Passed</div>
+                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#059669]">
                         {currentReport.summary.passed}
                       </div>
                     </div>
-                    <div className="bg-white p-4">
-                      <div className="text-xs font-medium text-slate-500">Bug Density</div>
-                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-amber-700">
+                    <div className="bg-white/85 p-4 backdrop-blur-sm">
+                      <div className="text-xs font-medium text-[#355070]">Bug Density</div>
+                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#B45309]">
                         {currentReport.summary.total > 0
                           ? (currentReport.summary.failed / currentReport.summary.total).toFixed(2)
                           : "0.00"}
                       </div>
                     </div>
-                    <div className="bg-white p-4">
-                      <div className="text-xs font-medium text-slate-500">Success Rate</div>
-                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-700">
+                    <div className="bg-white/85 p-4 backdrop-blur-sm">
+                      <div className="text-xs font-medium text-[#355070]">Success Rate</div>
+                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#047857]">
                         {currentReport.summary.total > 0
                           ? `${Math.round((currentReport.summary.passed / currentReport.summary.total) * 100)}%`
                           : "0%"}
                       </div>
                     </div>
-                    <div className="bg-white p-4">
-                      <div className="text-xs font-medium text-slate-500">Duration</div>
-                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900">
+                    <div className="bg-white/85 p-4 backdrop-blur-sm">
+                      <div className="text-xs font-medium text-[#355070]">Duration</div>
+                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#081426]">
                         {(currentReport.duration_ms / 1000).toFixed(1)}s
                       </div>
                     </div>
                   </div>
 
+                  {/* Execution Time Trend (Last 10 Runs) */}
+                  <section className="rounded-2xl border border-white/80 bg-white/80 p-5 backdrop-blur-md">
+                    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                      <div>
+                        <h2 className="text-base font-bold text-[#081426]">
+                          Execution Time Trend
+                        </h2>
+                        <p className="text-xs text-[#355070]">
+                          Total duration in seconds across the most recent {durationTrendData.length} run
+                          {durationTrendData.length === 1 ? "" : "s"} (max 10)
+                        </p>
+                      </div>
+                      <span className="font-mono text-xs tabular-nums text-[#355070]">
+                        Latest: {(currentReport.duration_ms / 1000).toFixed(2)}s
+                      </span>
+                    </div>
+
+                    <div className="h-[220px] w-full">
+                      <ResponsiveContainer width="100%" height={220}>
+                        <LineChart
+                          data={durationTrendData}
+                          margin={{ top: 8, right: 16, left: 0, bottom: 4 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke="#D6E6F5" />
+                          <XAxis
+                            dataKey="label"
+                            tick={{ fontSize: 11, fill: "#355070" }}
+                            axisLine={{ stroke: "#BDD6EE" }}
+                            tickLine={false}
+                          />
+                          <YAxis
+                            unit="s"
+                            tick={{ fontSize: 11, fill: "#355070" }}
+                            axisLine={false}
+                            tickLine={false}
+                            width={44}
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: "rgba(255, 255, 255, 0.96)",
+                              border: "1px solid #BDD6EE",
+                              borderRadius: "10px",
+                              fontSize: "12px",
+                              color: "#081426",
+                            }}
+                            formatter={(value) => [`${Number(value ?? 0)}s`, "Duration"]}
+                            labelFormatter={(label, payload) => {
+                              const item = payload?.[0]?.payload as
+                                | { tests?: number; bugs?: number }
+                                | undefined;
+                              return item
+                                ? `${String(label)} · ${item.tests ?? 0} tests · ${item.bugs ?? 0} bugs`
+                                : String(label);
+                            }}
+                          />
+                          <Line
+                            type="monotone"
+                            dataKey="durationSec"
+                            name="Duration (s)"
+                            stroke="#0B1F3A"
+                            strokeWidth={2.25}
+                            dot={{ r: 4, fill: "#FF5E7E", strokeWidth: 2, stroke: "#ffffff" }}
+                            activeDot={{ r: 6, fill: "#FF5E7E", stroke: "#081426" }}
+                          />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </section>
+
                   {/* Detected Bugs */}
                   <section className="space-y-4">
                     <div className="flex items-center justify-between">
-                      <h2 className="text-base font-bold text-slate-900">
+                      <h2 className="text-base font-bold text-[#081426]">
                         Detected Bugs ({failedTests.length})
                       </h2>
-                      <span className="text-xs text-slate-500 tabular-nums">
+                      <span className="text-xs text-[#355070] tabular-nums">
                         {currentReport.summary.high} high · {currentReport.summary.medium} medium ·{" "}
                         {currentReport.summary.low} low
                       </span>
                     </div>
 
                     {failedTests.length === 0 ? (
-                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/90 p-4 text-sm text-emerald-800">
                         No bugs detected in this run.
                       </div>
                     ) : (
                       <div className="space-y-4">
                         {/* Clickable Bug List */}
-                        <div className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                        <div className="divide-y divide-[#DCEAF7] overflow-hidden rounded-2xl border border-white/80 bg-white/85 backdrop-blur-md">
                           {failedTests.map((item, idx) => (
                             <button
                               key={idx}
                               type="button"
                               onClick={() => focusBugSteps(idx)}
-                              className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none"
+                              className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-[#EFF6FD] focus-visible:bg-[#EFF6FD] focus-visible:outline-none"
                             >
                               <div className="flex min-w-0 items-baseline gap-3">
-                                <span className="font-mono text-xs font-semibold tabular-nums text-slate-400">
+                                <span className="font-mono text-xs font-semibold tabular-nums text-[#5B7899]">
                                   {String(idx + 1).padStart(2, "0")}
                                 </span>
-                                <span className="truncate text-sm font-medium text-slate-900">
+                                <span className="truncate text-sm font-medium text-[#081426]">
                                   {item.test.name}
                                 </span>
                               </div>
                               <div className="flex shrink-0 items-center gap-3 text-xs">
-                                <span className={`font-semibold uppercase ${severityTextClass(item.verdict.severity)}`}>
+                                <span
+                                  className={`font-semibold uppercase ${severityTextClass(
+                                    item.verdict.severity
+                                  )}`}
+                                >
                                   {item.verdict.severity}
                                 </span>
-                                <span className="text-slate-300" aria-hidden="true">
+                                <span className="text-[#BDD6EE]" aria-hidden="true">
                                   ·
                                 </span>
-                                <span className="font-medium text-blue-600 whitespace-nowrap">
+                                <span className="font-semibold text-[#FF5E7E] whitespace-nowrap">
                                   Jump to steps
                                 </span>
                               </div>
@@ -555,57 +738,57 @@ export default function App() {
                           return (
                             <article
                               key={idx}
-                              className="rounded-xl border border-slate-200 bg-white p-5"
+                              className="rounded-2xl border border-white/80 bg-white/85 p-5 backdrop-blur-md"
                             >
                               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                <h3 className="text-base font-bold text-slate-900">
+                                <h3 className="text-base font-bold text-[#081426]">
                                   {idx + 1}. {item.test.name}
                                 </h3>
                                 <div className="flex items-center gap-2 text-xs font-semibold">
                                   <span className={severityTextClass(item.verdict.severity)}>
                                     {item.verdict.severity.toUpperCase()} SEVERITY
                                   </span>
-                                  <span aria-hidden="true" className="text-slate-300">
+                                  <span aria-hidden="true" className="text-[#BDD6EE]">
                                     ·
                                   </span>
-                                  <span className="font-mono text-slate-500 tabular-nums">
+                                  <span className="font-mono text-[#355070] tabular-nums">
                                     {item.test.steps.length} steps
                                   </span>
                                 </div>
                               </div>
 
                               <div className="mt-3 grid grid-cols-1 gap-6 lg:grid-cols-12">
-                                <div className="space-y-3 text-sm text-slate-700 lg:col-span-7">
+                                <div className="space-y-3 text-sm text-[#233E5E] lg:col-span-7">
                                   <div>
-                                    <span className="font-semibold text-slate-900">Expected: </span>
+                                    <span className="font-semibold text-[#081426]">Expected: </span>
                                     {item.test.expected}
                                   </div>
                                   <div>
-                                    <span className="font-semibold text-slate-900">Actual: </span>
+                                    <span className="font-semibold text-[#081426]">Actual: </span>
                                     {item.verdict.reason}
                                   </div>
                                   <div
                                     ref={(el) => {
                                       reproStepRefs.current[idx] = el;
                                     }}
-                                    className={`rounded-lg border p-3 transition-colors duration-200 ${
+                                    className={`rounded-xl border p-3.5 transition-colors duration-200 ${
                                       isHighlighted
-                                        ? "border-blue-400 bg-blue-50/75 ring-2 ring-blue-500/40"
-                                        : "border-slate-100 bg-slate-50/60"
+                                        ? "border-[#FF5E7E] bg-[#FFF1F4] ring-2 ring-[#FF5E7E]/30"
+                                        : "border-[#DCEAF7] bg-[#F4F9FF]/80"
                                     }`}
                                   >
-                                    <div className="mb-1.5 text-xs font-semibold text-slate-500">
+                                    <div className="mb-1.5 text-xs font-semibold text-[#355070]">
                                       Steps to Reproduce
                                     </div>
-                                    <ol className="list-decimal space-y-1 pl-5 font-mono text-xs text-slate-700">
+                                    <ol className="list-decimal space-y-1 pl-5 font-mono text-xs text-[#1E3A5F]">
                                       {item.test.steps.map((step, sIdx) => (
                                         <li key={sIdx}>
                                           {step.action}{" "}
                                           {step.selector ? (
-                                            <span className="text-blue-700">{step.selector}</span>
+                                            <span className="text-[#1D4ED8]">{step.selector}</span>
                                           ) : null}{" "}
                                           {step.value !== undefined ? (
-                                            <span className="text-slate-900">
+                                            <span className="text-[#081426]">
                                               = &quot;{step.value}&quot;
                                             </span>
                                           ) : null}
@@ -622,14 +805,14 @@ export default function App() {
                                       onClick={() =>
                                         setLightboxShot({ src: shotSrc, title: item.test.name })
                                       }
-                                      className="group relative block w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-50 text-left"
+                                      className="group relative block w-full overflow-hidden rounded-xl border border-[#BDD6EE] bg-[#F4F9FF] text-left"
                                     >
                                       <img
                                         src={shotSrc}
                                         alt={`Screenshot for ${item.test.name}`}
                                         className="max-h-56 w-full object-cover object-top"
                                       />
-                                      <span className="flex items-center justify-between border-t border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 group-hover:text-slate-900">
+                                      <span className="flex items-center justify-between border-t border-[#DCEAF7] bg-white/95 px-3 py-1.5 text-xs font-medium text-[#355070] group-hover:text-[#081426]">
                                         <span>Captured page screenshot</span>
                                         <Maximize2 className="h-3.5 w-3.5" />
                                       </span>
@@ -645,9 +828,9 @@ export default function App() {
                   </section>
 
                   {/* Filterable Test Results Table */}
-                  <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-                      <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+                  <section className="overflow-hidden rounded-2xl border border-white/80 bg-white/85 backdrop-blur-md">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCEAF7] px-4 py-3">
+                      <div className="flex items-center gap-1 rounded-lg bg-[#E9F2FC] p-1">
                         {(
                           [
                             { id: "all", label: `All (${currentReport.tests.length})` },
@@ -661,8 +844,8 @@ export default function App() {
                             onClick={() => setVerdictFilter(opt.id)}
                             className={`rounded-md px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                               verdictFilter === opt.id
-                                ? "bg-white text-slate-900 shadow-xs"
-                                : "text-slate-600 hover:text-slate-900"
+                                ? "bg-white text-[#081426] shadow-xs"
+                                : "text-[#355070] hover:text-[#081426]"
                             }`}
                           >
                             {opt.label}
@@ -671,20 +854,20 @@ export default function App() {
                       </div>
 
                       <div className="relative w-full sm:w-64">
-                        <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+                        <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-[#5B7899]" />
                         <input
                           type="search"
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                           placeholder="Filter test cases..."
-                          className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                          className="w-full rounded-lg border border-[#BDD6EE] bg-white/90 py-1.5 pr-3 pl-8 text-xs text-[#081426] focus:border-[#FF5E7E] focus:bg-white focus:outline-none"
                         />
                       </div>
                     </div>
 
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-sm">
-                        <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
+                        <thead className="border-b border-[#DCEAF7] bg-[#F4F9FF] text-xs font-semibold text-[#355070]">
                           <tr>
                             <th className="px-4 py-2.5">Test Case</th>
                             <th className="px-4 py-2.5">Verdict</th>
@@ -692,10 +875,10 @@ export default function App() {
                             <th className="px-4 py-2.5">Judge Reason</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-200">
+                        <tbody className="divide-y divide-[#E4EFFA]">
                           {filteredTests.length === 0 ? (
                             <tr>
-                              <td colSpan={4} className="px-4 py-6 text-center text-sm text-slate-500">
+                              <td colSpan={4} className="px-4 py-6 text-center text-sm text-[#4C688A]">
                                 No matching test cases.
                               </td>
                             </tr>
@@ -709,32 +892,34 @@ export default function App() {
                                   onClick={failedIdx >= 0 ? () => focusBugSteps(failedIdx) : undefined}
                                   className={`align-top transition-colors ${
                                     failedIdx >= 0
-                                      ? "cursor-pointer hover:bg-blue-50/50"
-                                      : "hover:bg-slate-50/70"
+                                      ? "cursor-pointer hover:bg-[#FFF1F4]/60"
+                                      : "hover:bg-[#F4F9FF]/70"
                                   }`}
                                 >
-                                  <td className="px-4 py-3 font-medium text-slate-900">
+                                  <td className="px-4 py-3 font-medium text-[#081426]">
                                     {item.test.name}
                                   </td>
                                   <td className="px-4 py-3 whitespace-nowrap">
                                     {isFail ? (
-                                      <span className="inline-flex items-center gap-1 font-semibold text-red-600">
+                                      <span className="inline-flex items-center gap-1 font-semibold text-[#E11D48]">
                                         <XCircle className="h-4 w-4" /> Fail
                                       </span>
                                     ) : (
-                                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-600">
+                                      <span className="inline-flex items-center gap-1 font-semibold text-[#059669]">
                                         <CheckCircle2 className="h-4 w-4" /> Pass
                                       </span>
                                     )}
                                   </td>
                                   <td
                                     className={`px-4 py-3 text-xs font-semibold uppercase ${
-                                      isFail ? severityTextClass(item.verdict.severity) : "text-slate-400"
+                                      isFail
+                                        ? severityTextClass(item.verdict.severity)
+                                        : "text-[#7A94B3]"
                                     }`}
                                   >
                                     {isFail ? item.verdict.severity : "—"}
                                   </td>
-                                  <td className="px-4 py-3 text-slate-600">{item.verdict.reason}</td>
+                                  <td className="px-4 py-3 text-[#355070]">{item.verdict.reason}</td>
                                 </tr>
                               );
                             })
@@ -749,23 +934,23 @@ export default function App() {
           )}
 
           {activeTab === "explore" && (
-            <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-              <div className="border-b border-slate-200 px-5 py-3.5">
-                <h2 className="text-base font-bold text-slate-900">
+            <section className="overflow-hidden rounded-2xl border border-white/80 bg-white/85 backdrop-blur-md">
+              <div className="border-b border-[#DCEAF7] px-5 py-3.5">
+                <h2 className="text-base font-bold text-[#081426]">
                   Autonomous Exploration Trace
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[#355070]">
                   Step-by-step actions chosen by the agent while mapping interactive controls.
                 </p>
               </div>
               {!currentReport || currentReport.explore_log.length === 0 ? (
-                <p className="p-6 text-sm text-slate-500">
+                <p className="p-6 text-sm text-[#4C688A]">
                   Run the QA agent to record exploration steps.
                 </p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
+                    <thead className="border-b border-[#DCEAF7] bg-[#F4F9FF] text-xs font-semibold text-[#355070]">
                       <tr>
                         <th className="px-4 py-2.5">Step</th>
                         <th className="px-4 py-2.5">Action</th>
@@ -774,27 +959,27 @@ export default function App() {
                         <th className="px-4 py-2.5 text-right">Elements</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
+                    <tbody className="divide-y divide-[#E4EFFA]">
                       {currentReport.explore_log.map((step) => (
-                        <tr key={step.step} className="align-top hover:bg-slate-50/70">
-                          <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-500">
+                        <tr key={step.step} className="align-top hover:bg-[#F4F9FF]/70">
+                          <td className="px-4 py-3 font-mono text-xs tabular-nums text-[#5B7899]">
                             {step.step}
                           </td>
-                          <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900">
+                          <td className="px-4 py-3 font-mono text-xs font-semibold text-[#081426]">
                             {step.action}
                           </td>
-                          <td className="px-4 py-3 font-mono text-xs text-slate-700">
+                          <td className="px-4 py-3 font-mono text-xs text-[#1E3A5F]">
                             {step.selector || "—"}{" "}
                             {step.value !== undefined ? `= "${step.value}"` : ""}
                           </td>
-                          <td className="px-4 py-3 text-xs text-slate-600">
+                          <td className="px-4 py-3 text-xs text-[#355070]">
                             {step.error ? (
-                              <span className="text-red-700">Error: {step.error}</span>
+                              <span className="text-[#E11D48]">Error: {step.error}</span>
                             ) : (
                               step.reason || "—"
                             )}
                           </td>
-                          <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-slate-600">
+                          <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[#355070]">
                             {step.elements_count}
                           </td>
                         </tr>
@@ -808,13 +993,13 @@ export default function App() {
 
           {activeTab === "eval" && (
             <div className="space-y-6">
-              <section className="rounded-xl border border-slate-200 bg-white p-5">
+              <section className="rounded-2xl border border-white/80 bg-white/85 p-5 backdrop-blur-md">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-base font-bold text-slate-900">
+                    <h2 className="text-base font-bold text-[#081426]">
                       Planted Bugs Benchmark
                     </h2>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-[#355070]">
                       Scores failed test verdicts against ground-truth keywords in eval/bugs.json.
                     </p>
                   </div>
@@ -822,7 +1007,7 @@ export default function App() {
                     type="button"
                     onClick={() => handleRunEval(1)}
                     disabled={isRunning || isEvaluating}
-                    className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+                    className="rounded-lg border border-[#BDD6EE] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#081426] hover:bg-[#F4F9FF] disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     Quick 1x Eval
                   </button>
@@ -830,45 +1015,45 @@ export default function App() {
 
                 {evalResults ? (
                   <div className="mt-5 space-y-5">
-                    <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-lg border border-slate-200 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                    <div className="grid grid-cols-1 divide-y divide-[#DCEAF7] rounded-xl border border-[#DCEAF7] bg-white/90 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
                       <div className="p-4">
-                        <div className="text-xs text-slate-500">Average Caught</div>
-                        <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-blue-700">
+                        <div className="text-xs text-[#355070]">Average Caught</div>
+                        <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#1E4C80]">
                           {evalResults.average_caught} / {evalResults.total_planted}
                         </div>
                       </div>
                       <div className="p-4">
-                        <div className="text-xs text-slate-500">Avg False Positives</div>
-                        <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900">
+                        <div className="text-xs text-[#355070]">Avg False Positives</div>
+                        <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#081426]">
                           {evalResults.average_false_positives}
                         </div>
                       </div>
                       <div className="p-4">
-                        <div className="text-xs text-slate-500">Runs Completed</div>
-                        <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900">
+                        <div className="text-xs text-[#355070]">Runs Completed</div>
+                        <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#081426]">
                           {evalResults.runs_count}
                         </div>
                       </div>
                     </div>
 
-                    <div className="divide-y divide-slate-200 rounded-lg border border-slate-200">
+                    <div className="divide-y divide-[#DCEAF7] rounded-xl border border-[#DCEAF7] bg-white/90">
                       {evalResults.runs.map((r) => (
                         <div
                           key={r.run_index}
                           className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
                         >
                           <div className="tabular-nums">
-                            <span className="font-semibold text-slate-900">Run {r.run_index}</span>
-                            <span className="mx-2 text-slate-300">·</span>
-                            <span className="font-mono font-semibold text-blue-700">
+                            <span className="font-semibold text-[#081426]">Run {r.run_index}</span>
+                            <span className="mx-2 text-[#BDD6EE]">·</span>
+                            <span className="font-mono font-semibold text-[#1E4C80]">
                               Caught {r.caught_count}/{r.total_planted}
                             </span>
-                            <span className="mx-2 text-slate-300">·</span>
-                            <span className="text-slate-600">
+                            <span className="mx-2 text-[#BDD6EE]">·</span>
+                            <span className="text-[#355070]">
                               IDs: {r.caught_ids.join(", ") || "none"}
                             </span>
-                            <span className="mx-2 text-slate-300">·</span>
-                            <span className="text-slate-600">
+                            <span className="mx-2 text-[#BDD6EE]">·</span>
+                            <span className="text-[#355070]">
                               {r.false_positives} false positives
                             </span>
                           </div>
@@ -876,7 +1061,7 @@ export default function App() {
                             href={`/${r.report_html_path}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-xs font-semibold text-blue-600 hover:underline whitespace-nowrap"
+                            className="text-xs font-semibold text-[#FF5E7E] hover:underline whitespace-nowrap"
                           >
                             View HTML Report
                           </a>
@@ -885,24 +1070,24 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <p className="mt-4 text-sm text-slate-500">
+                  <p className="mt-4 text-sm text-[#4C688A]">
                     No evaluation benchmark results saved yet. Run &quot;Run 3x Eval&quot; or &quot;Quick 1x Eval&quot; to measure detection accuracy.
                   </p>
                 )}
               </section>
 
               {evalBugs.length > 0 && (
-                <section className="rounded-xl border border-slate-200 bg-white p-5">
-                  <h3 className="mb-3 text-sm font-bold text-slate-900">
+                <section className="rounded-2xl border border-white/80 bg-white/85 p-5 backdrop-blur-md">
+                  <h3 className="mb-3 text-sm font-bold text-[#081426]">
                     Answer Key Bugs ({evalBugs.length})
                   </h3>
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-[#E4EFFA]">
                     {evalBugs.map((b) => (
                       <div key={b.id} className="flex items-baseline gap-3 py-2 text-sm">
-                        <span className="font-mono text-xs font-semibold tabular-nums text-slate-400">
-                          0{b.id}
+                        <span className="font-mono text-xs font-semibold tabular-nums text-[#5B7899]">
+                          {String(b.id).padStart(2, "0")}
                         </span>
-                        <span className="text-slate-800">{b.name}</span>
+                        <span className="text-[#1E3A5F]">{b.name}</span>
                       </div>
                     ))}
                   </div>
@@ -912,13 +1097,13 @@ export default function App() {
           )}
 
           {activeTab === "target" && (
-            <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+            <section className="overflow-hidden rounded-2xl border border-white/80 bg-white/85 backdrop-blur-md">
+              <div className="flex items-center justify-between border-b border-[#DCEAF7] px-5 py-3.5">
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">
+                  <h2 className="text-sm font-bold text-[#081426]">
                     Target App Preview (TaskBox)
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[#355070]">
                     Valid login: admin / 1234 · Served locally at /target-app/index.html
                   </p>
                 </div>
@@ -926,7 +1111,7 @@ export default function App() {
                   href="/target-app/index.html"
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline whitespace-nowrap"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#FF5E7E] hover:underline whitespace-nowrap"
                 >
                   Open standalone <ExternalLink className="h-3.5 w-3.5" />
                 </a>
@@ -944,29 +1129,29 @@ export default function App() {
       {/* Screenshot Lightbox Modal */}
       {lightboxShot && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081426]/80 p-4 backdrop-blur-xs"
           onClick={() => setLightboxShot(null)}
         >
           <div
-            className="max-h-[90vh] max-w-4xl overflow-hidden rounded-xl border border-slate-200 bg-white"
+            className="max-h-[90vh] max-w-4xl overflow-hidden rounded-2xl border border-white/60 bg-white"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-              <span className="text-sm font-semibold text-slate-900">{lightboxShot.title}</span>
+            <div className="flex items-center justify-between border-b border-[#DCEAF7] px-4 py-3">
+              <span className="text-sm font-semibold text-[#081426]">{lightboxShot.title}</span>
               <button
                 type="button"
                 onClick={() => setLightboxShot(null)}
-                className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                className="rounded-md p-1 text-[#355070] hover:bg-[#EFF6FD] hover:text-[#081426]"
                 aria-label="Close screenshot preview"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="max-h-[80vh] overflow-auto bg-slate-100 p-4">
+            <div className="max-h-[80vh] overflow-auto bg-[#F4F9FF] p-4">
               <img
                 src={lightboxShot.src}
                 alt={lightboxShot.title}
-                className="mx-auto max-w-full rounded border border-slate-200"
+                className="mx-auto max-w-full rounded-lg border border-[#BDD6EE]"
               />
             </div>
           </div>

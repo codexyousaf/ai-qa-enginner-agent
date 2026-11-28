@@ -7,7 +7,21 @@
 
 body {
   font-family: var(--font-sans);
-  background-color: #f8fafc;
-  color: #0f172a;
+  background: linear-gradient(155deg, #edf4fc 0%, #dbeafa 45%, #c2dcf5 100%);
+  background-attachment: fixed;
+  color: #081426;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Fluted glass refraction strips inspired by the reference visual */
+.fluted-glass {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.38) 0px,
+    rgba(255, 255, 255, 0.38) 10px,
+    rgba(180, 210, 240, 0.12) 10px,
+    rgba(13, 35, 68, 0.16) 24px,
+    rgba(255, 255, 255, 0.45) 26px
+  );
+  backdrop-filter: blur(10px);
 }
