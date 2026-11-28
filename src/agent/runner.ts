@@ -27,8 +27,8 @@ export async function runQaSession(url: string, options: RunOptions = {}): Promi
 
   const startedDate = new Date();
   const runId = formatTimestampId(startedDate);
-  const maxExploreSteps = options.maxExploreSteps ?? 10;
-  const maxTests = options.maxTests ?? 8;
+  const maxExploreSteps = options.maxExploreSteps ?? 12;
+  const maxTests = options.maxTests ?? 12;
   const emit = options.onProgress ?? (() => {});
 
   fs.mkdirSync("reports/screenshots", { recursive: true });

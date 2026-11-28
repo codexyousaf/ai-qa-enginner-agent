@@ -6,6 +6,7 @@ export interface ElementInfo {
   type: string;
   text: string;
   placeholder: string;
+  value?: string;
   visible: boolean;
 }
 
@@ -51,10 +52,12 @@ export interface TestResult {
   name: string;
   steps_run: StepExecution[];
   error: string | null;
+  console_errors: string[];
   screenshot: string | null;
   screenshot_base64: string | null;
   page_text_before: string;
   page_text_after: string;
+  elements_after: ElementInfo[];
   layout_after: LayoutMetrics | null;
 }
 

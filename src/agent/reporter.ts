@@ -130,7 +130,13 @@ export function buildReport(run: RunReport, outPath: string): string {
     </section>
 
     <section style="margin-bottom:28px;">
-      <h2 style="font-size:20px;margin-bottom:12px;">Detected Bugs (${failedTests.length})</h2>
+      <h2 style="font-size:20px;margin-bottom:10px;">Detected Bugs (${failedTests.length})</h2>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:10px 14px;margin-bottom:16px;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;color:#475569;">
+        <strong style="color:#1e293b;">Severity Legend:</strong>
+        <span>${severityBadge("high")} Critical crash, security bypass, or data loss</span>
+        <span>${severityBadge("medium")} Broken workflow, wrong logic, or state desync</span>
+        <span>${severityBadge("low")} Minor UI, copy, or visual layout issue</span>
+      </div>
       ${bugCards}
     </section>
 

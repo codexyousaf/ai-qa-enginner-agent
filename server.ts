@@ -57,6 +57,7 @@ async function createApp() {
   app.post("/api/run", async (req: Request, res: Response) => {
     const targetUrl = typeof req.body?.url === "string" ? req.body.url.trim() : "";
     const iterations = Math.min(10, Math.max(1, Math.floor(Number(req.body?.iterations) || 1)));
+    const maxSteps = Math.min(30, Math.max(1, Math.floor(Number(req.body?.maxSteps) || 12)));
     if (!targetUrl) {
       return res.status(400).json({ error: "A valid target URL is required." });
     }
@@ -77,8 +78,8 @@ async function createApp() {
         }
 
         await runQaSession(targetUrl, {
-          maxExploreSteps: 10,
-          maxTests: 8,
+          maxExploreSteps: maxSteps,
+          maxTests: 12,
           onProgress: (ev) => {
             if (iterations > 1 && ev.type !== "complete") {
               sendSse(res, {

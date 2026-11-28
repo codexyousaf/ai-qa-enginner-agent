@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   ExternalLink,
   Maximize2,
   Play,
@@ -49,9 +50,21 @@ function severityTextClass(severity: string): string {
   }
 }
 
+function severityDotClass(severity: string): string {
+  switch (severity) {
+    case "high":
+      return "bg-[#E11D48]";
+    case "medium":
+      return "bg-[#B45309]";
+    default:
+      return "bg-[#1E4C80]";
+  }
+}
+
 export default function App() {
   const [url, setUrl] = useState<string>(getDefaultTargetUrl);
   const [iterations, setIterations] = useState<number>(1);
+  const [stepLimit, setStepLimit] = useState<number>(12);
   const [activeIteration, setActiveIteration] = useState<number>(0);
   const [isRunning, setIsRunning] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
@@ -96,6 +109,31 @@ export default function App() {
     highlightTimerRef.current = window.setTimeout(() => {
       setHighlightedBugIdx((prev) => (prev === bugIdx ? null : prev));
     }, 2600);
+  }
+
+  function handleExportJson() {
+    if (!currentReport) return;
+    const exportPayload = {
+      ...currentReport,
+      tests: currentReport.tests.map((entry) => ({
+        ...entry,
+        result: {
+          ...entry.result,
+          screenshot_base64: undefined,
+        },
+      })),
+    };
+    const blob = new Blob([JSON.stringify(exportPayload, null, 2)], {
+      type: "application/json",
+    });
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = blobUrl;
+    link.download = `qa-report-${currentReport.id}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(blobUrl);
   }
 
   async function loadInitialData() {
@@ -174,6 +212,7 @@ export default function App() {
   async function handleRunAgent() {
     if (!url.trim() || isRunning || isEvaluating) return;
     const count = Math.min(10, Math.max(1, Math.floor(iterations) || 1));
+    const maxSteps = Math.min(30, Math.max(1, Math.floor(stepLimit) || 12));
     setIsRunning(true);
     setActiveIteration(1);
     setErrorMsg(null);
@@ -183,7 +222,7 @@ export default function App() {
     try {
       await streamSseEndpoint(
         "/api/run",
-        { url: url.trim(), iterations: count },
+        { url: url.trim(), iterations: count, maxSteps },
         (event) => {
           setLogs((prev) => [...prev, event]);
           if (
@@ -240,6 +279,13 @@ export default function App() {
     [currentReport]
   );
 
+  const completionStats = useMemo(() => {
+    const total = currentReport?.summary.total ?? 0;
+    const completed = currentReport?.tests.filter((t) => !t.result.error).length ?? 0;
+    const percentage = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+    return { completed, total, percentage };
+  }, [currentReport]);
+
   const filteredTests: TestedCase[] = useMemo(() => {
     const list = currentReport?.tests ?? [];
     const q = searchQuery.trim().toLowerCase();
@@ -284,7 +330,7 @@ export default function App() {
 
       {/* Three-Zone Top Bar */}
       <header className="sticky top-0 z-30 border-b border-white/70 bg-[#EFF5FC]/80 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-8 px-6">
+        <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between gap-6 px-4 sm:px-5">
           <span className="text-base font-semibold tracking-tight text-[#081426] whitespace-nowrap shrink-0">
             AI QA Engineer
           </span>
@@ -337,11 +383,11 @@ export default function App() {
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-[1440px] flex-col lg:flex-row">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-col-reverse md:flex-row">
         {/* Left Workspace Sidebar: Live Agent Log & Run History */}
-        <aside className="w-full border-b border-white/70 bg-white/60 backdrop-blur-md lg:min-h-[calc(100vh-3.5rem)] lg:w-80 lg:shrink-0 lg:border-r lg:border-b-0">
-          <div className="border-b border-[#D6E6F5] p-4">
-            <div className="mb-2.5 flex items-center justify-between">
+        <aside className="w-full border-t border-white/70 bg-white/60 backdrop-blur-md md:min-h-[calc(100vh-3.5rem)] md:w-72 md:shrink-0 md:border-t-0 md:border-r lg:w-80">
+          <div className="border-b border-[#D6E6F5] p-3">
+            <div className="mb-2 flex items-center justify-between">
               <h2 className="text-xs font-semibold tracking-wide text-[#355070]">
                 Live Agent Log
               </h2>
@@ -349,14 +395,14 @@ export default function App() {
                 <span className="text-xs font-semibold text-[#FF5E7E]">Running</span>
               )}
             </div>
-            <div className="h-72 overflow-y-auto rounded-xl border border-[#1E3B63] bg-[#081426] p-3 font-mono text-xs leading-relaxed text-[#E2EDF9]">
+            <div className="h-48 overflow-y-auto rounded-xl border border-[#1E3B63] bg-[#081426] p-2.5 font-mono text-[11px] leading-relaxed text-[#E2EDF9] md:h-60">
               {logs.length === 0 ? (
                 <p className="text-[#8AA8CA]">
                   Run the agent to watch exploration steps, test generation, and judge verdicts stream live.
                 </p>
               ) : (
                 logs.map((entry, idx) => (
-                  <div key={idx} className="mb-2 break-words">
+                  <div key={idx} className="mb-1 break-words">
                     <span
                       className={
                         entry.type === "error"
@@ -379,8 +425,8 @@ export default function App() {
             </div>
           </div>
 
-          <div className="p-4">
-            <h2 className="mb-3 text-xs font-semibold tracking-wide text-[#355070]">
+          <div className="p-3">
+            <h2 className="mb-2.5 text-xs font-semibold tracking-wide text-[#355070]">
               Recent Runs
             </h2>
             {pastRuns.length === 0 ? (
@@ -397,7 +443,7 @@ export default function App() {
                         setCurrentReport(run);
                         setActiveTab("report");
                       }}
-                      className={`w-full px-2.5 py-2.5 text-left transition-colors ${
+                      className={`w-full px-2.5 py-2 text-left transition-colors ${
                         selected ? "bg-white/90" : "hover:bg-white/55"
                       }`}
                     >
@@ -421,17 +467,17 @@ export default function App() {
         </aside>
 
         {/* Main Workspace Content */}
-        <main className="min-w-0 flex-1 p-6">
+        <main className="min-w-0 flex-1 p-3 sm:p-4">
           {/* Glacial Hero + Launch Command Strip */}
-          <section className="relative mb-6 overflow-hidden rounded-2xl border border-white/80 bg-gradient-to-br from-[#F4F9FF]/95 via-[#E2EFFB]/90 to-[#B8D7F4]/85 p-6 shadow-sm backdrop-blur-md">
+          <section className="relative mb-4 overflow-hidden rounded-2xl border border-white/80 bg-gradient-to-br from-[#F4F9FF]/95 via-[#E2EFFB]/90 to-[#B8D7F4]/85 p-4 shadow-sm backdrop-blur-md sm:p-5">
             {/* Fluted-glass + Midnight/Coral Sphere Motif (pure CSS, right side) */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 hidden w-72 overflow-hidden xl:block"
+              className="pointer-events-none absolute inset-y-0 right-0 hidden w-56 overflow-hidden lg:block xl:w-72"
             >
               {/* Luminous blue-to-coral orb */}
               <div
-                className="absolute -right-12 top-1/2 h-64 w-64 -translate-y-1/2 rounded-full"
+                className="absolute -right-12 top-1/2 h-56 w-56 -translate-y-1/2 rounded-full xl:h-64 xl:w-64"
                 style={{
                   background:
                     "radial-gradient(circle at 28% 36%, #FF6B86 0%, #3E6D9C 42%, #081426 78%, #DDEDFC 100%)",
@@ -439,19 +485,19 @@ export default function App() {
                 }}
               />
               {/* Vertical fluted glass refraction bars */}
-              <div className="fluted-glass absolute inset-y-0 left-0 w-32 border-l border-white/50" />
+              <div className="fluted-glass absolute inset-y-0 left-0 w-28 border-l border-white/50 xl:w-32" />
             </div>
 
-            <div className="relative z-10 max-w-4xl">
+            <div className="relative z-10 w-full">
               <h1 className="text-3xl leading-[1.08] tracking-tight text-[#081426] sm:text-4xl">
                 <span className="font-light">Autonomous</span>{" "}
                 <span className="italic font-semibold">QA Intelligence</span>
               </h1>
-              <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#355070]">
+              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#355070]">
                 Explore web interfaces in a live browser, synthesize adversarial test cases, and capture reproducible bug evidence automatically.
               </p>
 
-              <div className="mt-5 flex flex-col gap-3 md:flex-row md:items-end">
+              <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-end">
                 <div className="flex-1">
                   <label
                     htmlFor="target-url"
@@ -470,6 +516,29 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-wrap items-end gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="step-limit"
+                      className="mb-1.5 block text-xs font-semibold text-[#233E5E] whitespace-nowrap"
+                    >
+                      Step Limit
+                    </label>
+                    <input
+                      id="step-limit"
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={stepLimit}
+                      disabled={isRunning || isEvaluating}
+                      onChange={(e) =>
+                        setStepLimit(
+                          Math.min(30, Math.max(1, Math.floor(Number(e.target.value) || 1)))
+                        )
+                      }
+                      className="h-10 w-24 rounded-lg border border-[#BDD6EE] bg-white/90 px-3 font-mono text-sm tabular-nums text-[#081426] focus:border-[#FF5E7E] focus:bg-white focus:outline-none disabled:opacity-50"
+                    />
+                  </div>
+
                   <div>
                     <label
                       htmlFor="run-iterations"
@@ -497,7 +566,7 @@ export default function App() {
                     type="button"
                     onClick={handleRunAgent}
                     disabled={isRunning || isEvaluating}
-                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#FF5E7E] px-5 text-sm font-semibold text-white shadow-[0_8px_20px_-6px_rgba(255,94,126,0.6)] transition-all hover:bg-[#F04468] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#000000] px-5 text-right text-sm font-bold not-italic text-[#ce0000] no-underline shadow-[0_8px_20px_-6px_rgba(255,94,126,0.6)] transition-all disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {isRunning ? (
                       <RefreshCw className="h-4 w-4 animate-spin" />
@@ -517,7 +586,7 @@ export default function App() {
                     type="button"
                     onClick={() => handleRunEval(3)}
                     disabled={isRunning || isEvaluating}
-                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#BDD6EE] bg-white/90 px-4 text-sm font-semibold text-[#081426] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#BDD6EE] bg-white/90 px-4 text-sm font-semibold text-[#081426] transition-all duration-150 hover:bg-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {isEvaluating ? (
                       <RefreshCw className="h-4 w-4 animate-spin" />
@@ -560,6 +629,39 @@ export default function App() {
                 </div>
               ) : (
                 <>
+                  {/* Run Summary Header & Export Actions */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/80 bg-white/80 px-5 py-3.5 backdrop-blur-md">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-[#081426]">
+                        {currentReport.url}
+                      </div>
+                      <div className="text-xs text-[#355070] tabular-nums">
+                        Run {currentReport.id} · {new Date(currentReport.started).toLocaleString()}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleExportJson}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#BDD6EE] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#081426] transition-colors hover:bg-[#EFF6FD] whitespace-nowrap shrink-0"
+                      >
+                        <Download className="h-3.5 w-3.5 text-[#355070]" />
+                        Export JSON
+                      </button>
+                      {currentReport.report_html_path && (
+                        <a
+                          href={`/${currentReport.report_html_path}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#BDD6EE] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#081426] transition-colors hover:bg-[#EFF6FD] whitespace-nowrap shrink-0"
+                        >
+                          Open HTML Report
+                          <ExternalLink className="h-3.5 w-3.5 text-[#355070]" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
                   {/* Metrics Strip */}
                   <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/80 bg-[#D6E6F5] shadow-xs sm:grid-cols-3 xl:grid-cols-6">
                     <div className="bg-white/85 p-4 backdrop-blur-sm">
@@ -586,6 +688,28 @@ export default function App() {
                         {currentReport.summary.total > 0
                           ? (currentReport.summary.failed / currentReport.summary.total).toFixed(2)
                           : "0.00"}
+                      </div>
+                      <div className="mt-2.5">
+                        <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-medium text-[#4C688A] tabular-nums">
+                          <span>Completed</span>
+                          <span className="font-mono text-[#081426]">
+                            {completionStats.percentage}% ({completionStats.completed}/
+                            {completionStats.total})
+                          </span>
+                        </div>
+                        <div
+                          role="progressbar"
+                          aria-label="Percentage of tests completed"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={completionStats.percentage}
+                          className="h-1.5 w-full overflow-hidden rounded-full bg-[#DCEAF7]"
+                        >
+                          <div
+                            className="h-full rounded-full bg-[#1E4C80] transition-all duration-300"
+                            style={{ width: `${completionStats.percentage}%` }}
+                          />
+                        </div>
                       </div>
                     </div>
                     <div className="bg-white/85 p-4 backdrop-blur-sm">
@@ -675,7 +799,7 @@ export default function App() {
 
                   {/* Detected Bugs */}
                   <section className="space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h2 className="text-base font-bold text-[#081426]">
                         Detected Bugs ({failedTests.length})
                       </h2>
@@ -683,6 +807,44 @@ export default function App() {
                         {currentReport.summary.high} high · {currentReport.summary.medium} medium ·{" "}
                         {currentReport.summary.low} low
                       </span>
+                    </div>
+
+                    {/* Visual Severity Legend */}
+                    <div
+                      aria-label="Severity color legend"
+                      className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-white/80 bg-white/75 px-4 py-2.5 text-xs backdrop-blur-md"
+                    >
+                      <span className="font-semibold text-[#355070]">Severity Legend:</span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#E11D48]"
+                          aria-hidden="true"
+                        />
+                        <span className="font-semibold uppercase text-[#E11D48]">High</span>
+                        <span className="text-[#4C688A]">
+                          Critical crash, security bypass, or data loss
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#B45309]"
+                          aria-hidden="true"
+                        />
+                        <span className="font-semibold uppercase text-[#B45309]">Medium</span>
+                        <span className="text-[#4C688A]">
+                          Broken workflow, wrong logic, or state desync
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#1E4C80]"
+                          aria-hidden="true"
+                        />
+                        <span className="font-semibold uppercase text-[#1E4C80]">Low</span>
+                        <span className="text-[#4C688A]">
+                          Minor UI, copy, or visual layout issue
+                        </span>
+                      </div>
                     </div>
 
                     {failedTests.length === 0 ? (
@@ -710,10 +872,16 @@ export default function App() {
                               </div>
                               <div className="flex shrink-0 items-center gap-3 text-xs">
                                 <span
-                                  className={`font-semibold uppercase ${severityTextClass(
+                                  className={`inline-flex items-center gap-1.5 font-semibold uppercase ${severityTextClass(
                                     item.verdict.severity
                                   )}`}
                                 >
+                                  <span
+                                    className={`h-2 w-2 rounded-full ${severityDotClass(
+                                      item.verdict.severity
+                                    )}`}
+                                    aria-hidden="true"
+                                  />
                                   {item.verdict.severity}
                                 </span>
                                 <span className="text-[#BDD6EE]" aria-hidden="true">
@@ -745,7 +913,17 @@ export default function App() {
                                   {idx + 1}. {item.test.name}
                                 </h3>
                                 <div className="flex items-center gap-2 text-xs font-semibold">
-                                  <span className={severityTextClass(item.verdict.severity)}>
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 ${severityTextClass(
+                                      item.verdict.severity
+                                    )}`}
+                                  >
+                                    <span
+                                      className={`h-2 w-2 rounded-full ${severityDotClass(
+                                        item.verdict.severity
+                                      )}`}
+                                      aria-hidden="true"
+                                    />
                                     {item.verdict.severity.toUpperCase()} SEVERITY
                                   </span>
                                   <span aria-hidden="true" className="text-[#BDD6EE]">

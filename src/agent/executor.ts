@@ -89,54 +89,74 @@ export async function runTest(
   fs.mkdirSync(shotDir, { recursive: true });
 
   const stepsRun: StepExecution[] = [];
+  const consoleErrors: string[] = [];
   let testError: string | null = null;
   let pageTextBefore = "";
 
-  try {
-    await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 10000 });
-    // Capture baseline visible text before test steps run so the judge can compare before vs. after.
-    const beforeState = await readPage(page).catch(() => null);
-    pageTextBefore = beforeState?.text ?? "";
-  } catch (err) {
-    testError = `Initial navigation failed: ${err instanceof Error ? err.message : String(err)}`;
-  }
+  const onPageError = (err: Error) => {
+    consoleErrors.push(`Uncaught ${err.name}: ${err.message}`);
+  };
+  const onConsole = (msg: { type: () => string; text: () => string }) => {
+    if (msg.type() === "error") {
+      consoleErrors.push(msg.text());
+    }
+  };
 
-  if (!testError) {
-    for (const step of test.steps) {
-      try {
-        const note = await executeStep(page, step, baseUrl, shotDir);
-        stepsRun.push({ ...step, ok: true, note });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        stepsRun.push({ ...step, ok: false, note: msg });
-        testError = msg;
-        break;
+  page.on("pageerror", onPageError);
+  page.on("console", onConsole);
+
+  try {
+    try {
+      await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 10000 });
+      // Capture baseline visible text before test steps run so the judge can compare before vs. after.
+      const beforeState = await readPage(page).catch(() => null);
+      pageTextBefore = beforeState?.text ?? "";
+    } catch (err) {
+      testError = `Initial navigation failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
+
+    if (!testError) {
+      for (const step of test.steps) {
+        try {
+          const note = await executeStep(page, step, baseUrl, shotDir);
+          stepsRun.push({ ...step, ok: true, note });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          stepsRun.push({ ...step, ok: false, note: msg });
+          testError = msg;
+          break;
+        }
       }
     }
+
+    let screenshotRelPath: string | null = null;
+    let screenshotBase64: string | null = null;
+    try {
+      const fileName = `${slugify(test.name)}_${Date.now()}.png`;
+      const fullPath = path.join(shotDir, fileName);
+      const buffer = await page.screenshot({ path: fullPath, fullPage: true });
+      screenshotRelPath = path.posix.join("reports/screenshots", fileName);
+      screenshotBase64 = buffer.toString("base64");
+    } catch {
+      // Keep going even if screenshot fails
+    }
+
+    const afterState = await readPage(page).catch(() => null);
+
+    return {
+      name: test.name,
+      steps_run: stepsRun,
+      error: testError,
+      console_errors: consoleErrors,
+      screenshot: screenshotRelPath,
+      screenshot_base64: screenshotBase64,
+      page_text_before: pageTextBefore,
+      page_text_after: afterState?.text ?? "",
+      elements_after: afterState?.elements ?? [],
+      layout_after: afterState?.layout ?? null,
+    };
+  } finally {
+    page.off("pageerror", onPageError);
+    page.off("console", onConsole);
   }
-
-  let screenshotRelPath: string | null = null;
-  let screenshotBase64: string | null = null;
-  try {
-    const fileName = `${slugify(test.name)}_${Date.now()}.png`;
-    const fullPath = path.join(shotDir, fileName);
-    const buffer = await page.screenshot({ path: fullPath, fullPage: true });
-    screenshotRelPath = path.posix.join("reports/screenshots", fileName);
-    screenshotBase64 = buffer.toString("base64");
-  } catch {
-    // Keep going even if screenshot fails
-  }
-
-  const afterState = await readPage(page).catch(() => null);
-
-  return {
-    name: test.name,
-    steps_run: stepsRun,
-    error: testError,
-    screenshot: screenshotRelPath,
-    screenshot_base64: screenshotBase64,
-    page_text_before: pageTextBefore,
-    page_text_after: afterState?.text ?? "",
-    layout_after: afterState?.layout ?? null,
-  };
 }

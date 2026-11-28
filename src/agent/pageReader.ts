@@ -59,6 +59,7 @@ export async function readPage(page: Page): Promise<PageState> {
         type: el.type || "",
         text: (el.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 80),
         placeholder: el.placeholder || "",
+        value: typeof el.value === "string" ? el.value.slice(0, 80) : undefined,
         visible: true,
       }));
 

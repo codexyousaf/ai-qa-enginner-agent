@@ -22,11 +22,17 @@
       border: 1px solid #d1d5db;
       border-radius: 8px;
       padding: 24px;
-      width: 420px;
+      width: 440px;
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
     }
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
     h1 {
-      margin-top: 0;
+      margin: 0;
       font-size: 1.4rem;
     }
     .field {
@@ -52,11 +58,20 @@
       border-radius: 6px;
       background: #2563eb;
       color: #ffffff;
-      font-size: 0.95rem;
+      font-size: 0.9rem;
       cursor: pointer;
     }
     button:hover {
       background: #1d4ed8;
+    }
+    .secondary-btn {
+      background: #e2e8f0;
+      color: #1e293b;
+      padding: 6px 10px;
+      font-size: 0.82rem;
+    }
+    .secondary-btn:hover {
+      background: #cbd5e1;
     }
     .delete-btn {
       background: #dc2626;
@@ -77,12 +92,18 @@
     .todo-row {
       display: flex;
       gap: 8px;
+      margin-bottom: 10px;
+    }
+    .toolbar-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
       margin-bottom: 12px;
     }
     #counter {
       font-size: 0.9rem;
       color: #4b5563;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     #todo-list {
       list-style: none;
@@ -93,12 +114,24 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       padding: 8px 10px;
       border: 1px solid #e5e7eb;
       border-radius: 6px;
       margin-bottom: 8px;
       background: #f9fafb;
       /* Intentionally no word-break or overflow handling so very long words overflow the card */
+    }
+    .todo-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      min-width: 0;
+    }
+    .todo-done {
+      text-decoration: line-through;
+      color: #9ca3af;
     }
     .hidden {
       display: none;
@@ -107,7 +140,10 @@
 </head>
 <body>
   <div class="card">
-    <h1>TaskBox</h1>
+    <div class="header-row">
+      <h1>TaskBox</h1>
+      <button id="logout-btn" type="button" class="secondary-btn hidden">Log out</button>
+    </div>
 
     <section id="login-section">
       <div class="field">
@@ -127,6 +163,11 @@
         <input id="todo-input" type="text" placeholder="Add a new task..." />
         <button id="add-btn" type="button">Add</button>
       </div>
+      <div class="toolbar-row">
+        <input id="filter-input" type="text" placeholder="Filter tasks..." />
+        <button id="sort-btn" type="button" class="secondary-btn">Sort A-Z</button>
+        <button id="clear-completed-btn" type="button" class="secondary-btn">Clear completed</button>
+      </div>
       <div id="counter">Tasks: 0</div>
       <ul id="todo-list"></ul>
     </section>
@@ -138,14 +179,18 @@
     const usernameInput = document.getElementById("username");
     const passwordInput = document.getElementById("password");
     const loginBtn = document.getElementById("login-btn");
+    const logoutBtn = document.getElementById("logout-btn");
     const errorBox = document.getElementById("error");
 
     const todoInput = document.getElementById("todo-input");
     const addBtn = document.getElementById("add-btn");
+    const filterInput = document.getElementById("filter-input");
+    const sortBtn = document.getElementById("sort-btn");
+    const clearCompletedBtn = document.getElementById("clear-completed-btn");
     const todoList = document.getElementById("todo-list");
     const counter = document.getElementById("counter");
 
-    const todos = [];
+    let todos = [];
     let hasDeleted = false;
 
     function handleLogin() {
@@ -157,15 +202,23 @@
         errorBox.textContent = "";
         loginSection.classList.add("hidden");
         todoSection.classList.remove("hidden");
+        logoutBtn.classList.remove("hidden");
         renderTodos();
       } else {
         errorBox.textContent = "Invalid username or password.";
       }
     }
 
+    function handleLogout() {
+      // Bug 8: leaves passwordInput.value and todos intact in memory
+      todoSection.classList.add("hidden");
+      logoutBtn.classList.add("hidden");
+      loginSection.classList.remove("hidden");
+    }
+
     function addTodo() {
       // Bug 2: no empty-check, so blank items are added
-      todos.push(todoInput.value);
+      todos.push({ text: todoInput.value, done: false });
       todoInput.value = "";
       renderTodos();
     }
@@ -177,13 +230,48 @@
       renderTodos();
     }
 
+    function toggleTodo(index) {
+      todos[index].done = !todos[index].done;
+      renderTodos();
+    }
+
+    function clearCompleted() {
+      // Bug 6: inverted condition removes active/incomplete tasks instead of completed ones
+      todos = todos.filter((item) => item.done);
+      renderTodos();
+    }
+
+    function sortTodos() {
+      // Bug 10: references item.title instead of item.text, throwing an uncaught TypeError
+      todos.sort((a, b) => a.title.localeCompare(b.title));
+      renderTodos();
+    }
+
     function renderTodos() {
       todoList.innerHTML = "";
-      todos.forEach((text, index) => {
+      const query = filterInput.value;
+
+      todos.forEach((item, index) => {
+        // Bug 7: case-sensitive filter hides matching tasks with different casing
+        if (query && !item.text.includes(query)) {
+          return;
+        }
+
         const li = document.createElement("li");
 
+        const left = document.createElement("div");
+        left.className = "todo-left";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "todo-check";
+        checkbox.checked = item.done;
+        checkbox.addEventListener("change", () => toggleTodo(index));
+
         const span = document.createElement("span");
-        span.textContent = text;
+        if (item.done) span.className = "todo-done";
+        // Bug 9: unescaped innerHTML parses HTML tags instead of rendering literal text
+        span.innerHTML = item.text;
 
         const delBtn = document.createElement("button");
         delBtn.type = "button";
@@ -191,7 +279,9 @@
         delBtn.textContent = "Delete";
         delBtn.addEventListener("click", () => deleteTodo(index));
 
-        li.appendChild(span);
+        left.appendChild(checkbox);
+        left.appendChild(span);
+        li.appendChild(left);
         li.appendChild(delBtn);
         todoList.appendChild(li);
       });
@@ -202,7 +292,11 @@
     }
 
     loginBtn.addEventListener("click", handleLogin);
+    logoutBtn.addEventListener("click", handleLogout);
     addBtn.addEventListener("click", addTodo);
+    filterInput.addEventListener("input", renderTodos);
+    clearCompletedBtn.addEventListener("click", clearCompleted);
+    sortBtn.addEventListener("click", sortTodos);
     todoInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") addTodo();
     });
