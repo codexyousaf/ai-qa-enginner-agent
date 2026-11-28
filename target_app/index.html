@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaskBox - Simple Todo App</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f4f6f8;
+      color: #1f2937;
+      margin: 0;
+      padding: 40px 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      padding: 24px;
+      width: 420px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+    }
+    h1 {
+      margin-top: 0;
+      font-size: 1.4rem;
+    }
+    .field {
+      margin-bottom: 12px;
+    }
+    label {
+      display: block;
+      font-size: 0.9rem;
+      margin-bottom: 4px;
+      font-weight: 500;
+    }
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 0.95rem;
+    }
+    button {
+      padding: 8px 14px;
+      border: none;
+      border-radius: 6px;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #1d4ed8;
+    }
+    .delete-btn {
+      background: #dc2626;
+      padding: 4px 10px;
+      font-size: 0.8rem;
+      margin-left: 8px;
+      flex-shrink: 0;
+    }
+    .delete-btn:hover {
+      background: #b91c1c;
+    }
+    #error {
+      color: #dc2626;
+      font-size: 0.9rem;
+      margin-top: 8px;
+      min-height: 1.2em;
+    }
+    .todo-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    #counter {
+      font-size: 0.9rem;
+      color: #4b5563;
+      margin-bottom: 12px;
+    }
+    #todo-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    #todo-list li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      background: #f9fafb;
+      /* Intentionally no word-break or overflow handling so very long words overflow the card */
+    }
+    .hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>TaskBox</h1>
+
+    <section id="login-section">
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" type="text" placeholder="Enter username" />
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" type="password" placeholder="Enter password" />
+      </div>
+      <button id="login-btn" type="button">Log in</button>
+      <div id="error" role="alert"></div>
+    </section>
+
+    <section id="todo-section" class="hidden">
+      <div class="todo-row">
+        <input id="todo-input" type="text" placeholder="Add a new task..." />
+        <button id="add-btn" type="button">Add</button>
+      </div>
+      <div id="counter">Tasks: 0</div>
+      <ul id="todo-list"></ul>
+    </section>
+  </div>
+
+  <script>
+    const loginSection = document.getElementById("login-section");
+    const todoSection = document.getElementById("todo-section");
+    const usernameInput = document.getElementById("username");
+    const passwordInput = document.getElementById("password");
+    const loginBtn = document.getElementById("login-btn");
+    const errorBox = document.getElementById("error");
+
+    const todoInput = document.getElementById("todo-input");
+    const addBtn = document.getElementById("add-btn");
+    const todoList = document.getElementById("todo-list");
+    const counter = document.getElementById("counter");
+
+    const todos = [];
+    let hasDeleted = false;
+
+    function handleLogin() {
+      const user = usernameInput.value.trim();
+      const pass = passwordInput.value;
+
+      // Bug 1: empty password is accepted for any username
+      if (pass === "" || (user === "admin" && pass === "1234")) {
+        errorBox.textContent = "";
+        loginSection.classList.add("hidden");
+        todoSection.classList.remove("hidden");
+        renderTodos();
+      } else {
+        errorBox.textContent = "Invalid username or password.";
+      }
+    }
+
+    function addTodo() {
+      // Bug 2: no empty-check, so blank items are added
+      todos.push(todoInput.value);
+      todoInput.value = "";
+      renderTodos();
+    }
+
+    function deleteTodo(index) {
+      // Bug 3: off-by-one removes the next item instead of the clicked one
+      todos.splice(index + 1, 1);
+      hasDeleted = true;
+      renderTodos();
+    }
+
+    function renderTodos() {
+      todoList.innerHTML = "";
+      todos.forEach((text, index) => {
+        const li = document.createElement("li");
+
+        const span = document.createElement("span");
+        span.textContent = text;
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "delete-btn";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", () => deleteTodo(index));
+
+        li.appendChild(span);
+        li.appendChild(delBtn);
+        todoList.appendChild(li);
+      });
+
+      // Bug 4: counter is off by one after any delete
+      const shownCount = hasDeleted ? todos.length + 1 : todos.length;
+      counter.textContent = `Tasks: ${shownCount}`;
+    }
+
+    loginBtn.addEventListener("click", handleLogin);
+    addBtn.addEventListener("click", addTodo);
+    todoInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") addTodo();
+    });
+    passwordInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") handleLogin();
+    });
+  </script>
+</body>
+</html>

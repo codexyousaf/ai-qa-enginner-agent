@@ -1,0 +1,7 @@
+[
+  {"id": 1, "name": "empty password login accepted", "keywords": ["empty password", "blank password", "no password"]},
+  {"id": 2, "name": "empty todo creates blank item", "keywords": ["empty todo", "blank todo", "empty task", "blank item"]},
+  {"id": 3, "name": "delete removes wrong item", "keywords": ["wrong item", "delete removes", "incorrect item deleted"]},
+  {"id": 4, "name": "counter shows wrong count", "keywords": ["counter", "count is wrong", "incorrect count"]},
+  {"id": 5, "name": "long todo breaks layout", "keywords": ["long todo", "overflow", "layout"]}
+]
