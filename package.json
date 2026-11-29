@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
@@ -28,5 +29,8 @@
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

@@ -4,3 +4,4 @@ __pycache__/
 reports/*
 !reports/.gitkeep
 !reports/sample/
+node_modules
