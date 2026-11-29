@@ -17,8 +17,8 @@ async function createApp() {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
 
-  // Serve the built-in buggy target app (TaskBox) so users can test immediately
-  app.use("/target-app", express.static(path.resolve("target_app")));
+  // Serve the built-in buggy target apps (TaskBox & QuickNotes) from public/target-app
+  app.use("/target-app", express.static(path.resolve("public/target-app")));
 
   // Serve generated HTML reports & screenshots
   fs.mkdirSync(path.resolve("reports/screenshots"), { recursive: true });

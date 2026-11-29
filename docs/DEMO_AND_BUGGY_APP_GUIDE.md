@@ -100,7 +100,7 @@ These 10 bug patterns cover the core categories the QA agent actively tests for 
 
 ## 5. Complete Ready-to-Use Buggy Demo App (`demo-buggy-app.html`)
 
-Save the code below as an HTML file (for example, `target_app/notes-demo.html`, or host it locally/on Vercel) and point **Target Application URL** at it (e.g. `http://127.0.0.1:3000/target-app/notes-demo.html` if placed in `target_app/`). It implements **QuickNotes**, a different app domain with 10 distinct, realistic bugs across all categories above:
+Save the code below as an HTML file (for example, `public/target-app/notes-demo.html`, or host it locally/on Vercel) and point **Target Application URL** at it (e.g. `http://127.0.0.1:3000/target-app/notes-demo.html` if placed in `public/target-app/`). It implements **QuickNotes**, a different app domain with 10 distinct, realistic bugs across all categories above:
 
 ```html
 <!DOCTYPE html>
