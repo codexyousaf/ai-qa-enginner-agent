@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuickNotes — Buggy Demo App</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      margin: 0;
+      padding: 36px 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .panel {
+      width: 440px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 24px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+    }
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .field { margin-bottom: 12px; }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; }
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 0.92rem;
+    }
+    button {
+      padding: 8px 14px;
+      border: none;
+      border-radius: 6px;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .ghost-btn { background: #e2e8f0; color: #0f172a; padding: 6px 10px; font-size: 0.8rem; }
+    .del-btn { background: #dc2626; padding: 4px 9px; font-size: 0.78rem; }
+    .row { display: flex; gap: 8px; margin-bottom: 10px; }
+    #auth-error { color: #dc2626; font-size: 0.85rem; min-height: 1.2em; margin-top: 8px; }
+    #note-count { font-size: 0.88rem; color: #475569; margin: 8px 0 12px; }
+    #notes-list { list-style: none; padding: 0; margin: 0; }
+    #notes-list li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      /* Bug 5: No overflow-wrap/word-break so long unbroken strings overflow .panel */
+    }
+    .note-left { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+    .archived { text-decoration: line-through; color: #94a3b8; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <div class="top">
+      <h1>QuickNotes</h1>
+      <button id="logout-btn" type="button" class="ghost-btn hidden">Sign out</button>
+    </div>
+
+    <section id="auth-view">
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" type="text" placeholder="admin" />
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" type="password" placeholder="1234" />
+      </div>
+      <button id="login-btn" type="button">Sign in</button>
+      <div id="auth-error" role="alert"></div>
+    </section>
+
+    <section id="app-view" class="hidden">
+      <div class="row">
+        <input id="note-input" type="text" placeholder="Write a quick note..." />
+        <button id="add-note-btn" type="button">Save</button>
+      </div>
+      <div class="row">
+        <input id="search-input" type="text" placeholder="Search notes..." />
+        <button id="sort-notes-btn" type="button" class="ghost-btn">Sort A-Z</button>
+        <button id="purge-archived-btn" type="button" class="ghost-btn">Clear archived</button>
+      </div>
+      <div id="note-count">Notes: 0</div>
+      <ul id="notes-list"></ul>
+    </section>
+  </div>
+
+  <script>
+    const authView = document.getElementById("auth-view");
+    const appView = document.getElementById("app-view");
+    const usernameEl = document.getElementById("username");
+    const passwordEl = document.getElementById("password");
+    const loginBtn = document.getElementById("login-btn");
+    const logoutBtn = document.getElementById("logout-btn");
+    const authError = document.getElementById("auth-error");
+
+    const noteInput = document.getElementById("note-input");
+    const addNoteBtn = document.getElementById("add-note-btn");
+    const searchInput = document.getElementById("search-input");
+    const sortNotesBtn = document.getElementById("sort-notes-btn");
+    const purgeBtn = document.getElementById("purge-archived-btn");
+    const noteCount = document.getElementById("note-count");
+    const notesList = document.getElementById("notes-list");
+
+    let notes = [];
+    let deletedOnce = false;
+
+    function signIn() {
+      const u = usernameEl.value.trim();
+      const p = passwordEl.value;
+      // Bug 1: Empty password bypasses authentication
+      if (p === "" || (u === "admin" && p === "1234")) {
+        authError.textContent = "";
+        authView.classList.add("hidden");
+        appView.classList.remove("hidden");
+        logoutBtn.classList.remove("hidden");
+        render();
+      } else {
+        authError.textContent = "Invalid username or password.";
+      }
+    }
+
+    function signOut() {
+      // Bug 8: Leaves passwordEl.value and notes array populated after sign out
+      appView.classList.add("hidden");
+      logoutBtn.classList.add("hidden");
+      authView.classList.remove("hidden");
+    }
+
+    function addNote() {
+      // Bug 2: Allows blank/whitespace-only notes
+      notes.push({ body: noteInput.value, archived: false });
+      noteInput.value = "";
+      render();
+    }
+
+    function removeNote(idx) {
+      // Bug 3: Off-by-one removes the next note instead of idx
+      notes.splice(idx + 1, 1);
+      deletedOnce = true;
+      render();
+    }
+
+    function toggleArchive(idx) {
+      notes[idx].archived = !notes[idx].archived;
+      render();
+    }
+
+    function purgeArchived() {
+      // Bug 6: Inverted filter deletes active notes and keeps archived ones
+      notes = notes.filter((n) => n.archived);
+      render();
+    }
+
+    function sortNotes() {
+      // Bug 10: Accesses n.title instead of n.body -> throws TypeError
+      notes.sort((a, b) => a.title.localeCompare(b.title));
+      render();
+    }
+
+    function render() {
+      notesList.innerHTML = "";
+      const q = searchInput.value;
+
+      notes.forEach((n, idx) => {
+        // Bug 7: Case-sensitive search hides differently cased matches
+        if (q && !n.body.includes(q)) return;
+
+        const li = document.createElement("li");
+        const left = document.createElement("div");
+        left.className = "note-left";
+
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = n.archived;
+        cb.addEventListener("change", () => toggleArchive(idx));
+
+        const span = document.createElement("span");
+        if (n.archived) span.className = "archived";
+        // Bug 9: Renders raw HTML instead of escaping text
+        span.innerHTML = n.body;
+
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "del-btn";
+        del.textContent = "Delete";
+        del.addEventListener("click", () => removeNote(idx));
+
+        left.append(cb, span);
+        li.append(left, del);
+        notesList.appendChild(li);
+      });
+
+      // Bug 4: Counter stays off by 1 after any deletion
+      const visibleCount = deletedOnce ? notes.length + 1 : notes.length;
+      noteCount.textContent = `Notes: ${visibleCount}`;
+    }
+
+    loginBtn.addEventListener("click", signIn);
+    logoutBtn.addEventListener("click", signOut);
+    addNoteBtn.addEventListener("click", addNote);
+    searchInput.addEventListener("input", render);
+    purgeBtn.addEventListener("click", purgeArchived);
+    sortNotesBtn.addEventListener("click", sortNotes);
+  </script>
+</body>
+</html>

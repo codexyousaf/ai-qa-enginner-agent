@@ -32,11 +32,15 @@ import type {
 type ActiveTab = "report" | "explore" | "eval" | "target";
 type VerdictFilter = "all" | "fail" | "pass";
 
-function getDefaultTargetUrl(): string {
+function getTargetPresetUrl(fileName: string): string {
   if (typeof window !== "undefined") {
-    return `${window.location.origin}/target-app/index.html`;
+    return `${window.location.origin}/target-app/${fileName}`;
   }
-  return "http://127.0.0.1:3000/target-app/index.html";
+  return `http://127.0.0.1:3000/target-app/${fileName}`;
+}
+
+function getDefaultTargetUrl(): string {
+  return getTargetPresetUrl("index.html");
 }
 
 function severityTextClass(severity: string): string {
@@ -499,12 +503,33 @@ export default function App() {
 
               <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-end">
                 <div className="flex-1">
-                  <label
-                    htmlFor="target-url"
-                    className="mb-1.5 block text-xs font-semibold text-[#233E5E]"
-                  >
-                    Target Application URL
-                  </label>
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="target-url"
+                      className="text-xs font-semibold text-[#233E5E]"
+                    >
+                      Target Application URL
+                    </label>
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <span className="text-[#4C688A]">Try built-in demo:</span>
+                      <button
+                        type="button"
+                        disabled={isRunning || isEvaluating}
+                        onClick={() => setUrl(getTargetPresetUrl("index.html"))}
+                        className="rounded border border-[#BDD6EE] bg-white/80 px-2 py-0.5 font-medium text-[#081426] hover:bg-white disabled:opacity-50"
+                      >
+                        TaskBox (10 bugs)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isRunning || isEvaluating}
+                        onClick={() => setUrl(getTargetPresetUrl("notes-demo.html"))}
+                        className="rounded border border-[#BDD6EE] bg-white/80 px-2 py-0.5 font-medium text-[#081426] hover:bg-white disabled:opacity-50"
+                      >
+                        QuickNotes (10 bugs)
+                      </button>
+                    </div>
+                  </div>
                   <input
                     id="target-url"
                     type="url"
@@ -1282,41 +1307,56 @@ export default function App() {
               trimmedUrl.startsWith("/");
             const targetPreviewUrl = isValidPreviewUrl ? trimmedUrl : "/target-app/index.html";
             const isBuiltInTaskBox = targetPreviewUrl.includes("/target-app/index.html");
+            const isBuiltInNotes = targetPreviewUrl.includes("/target-app/notes-demo.html");
+            const isBuiltInDemo = isBuiltInTaskBox || isBuiltInNotes;
 
             return (
               <section className="overflow-hidden rounded-2xl border border-white/80 bg-white/85 backdrop-blur-md">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCEAF7] px-5 py-3.5">
                   <div className="min-w-0">
                     <h2 className="text-sm font-bold text-[#081426]">
-                      {isBuiltInTaskBox ? "Target App Preview (TaskBox Demo)" : "Target App Preview"}
+                      {isBuiltInTaskBox
+                        ? "Target App Preview (TaskBox Demo)"
+                        : isBuiltInNotes
+                          ? "Target App Preview (QuickNotes Demo)"
+                          : "Target App Preview"}
                     </h2>
                     <p className="truncate text-xs text-[#355070]">
-                      {isBuiltInTaskBox
+                      {isBuiltInDemo
                         ? `Valid login: admin / 1234 · ${targetPreviewUrl}`
                         : targetPreviewUrl}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {!isBuiltInTaskBox && (
                       <button
                         type="button"
-                        onClick={() => setUrl(getDefaultTargetUrl())}
+                        onClick={() => setUrl(getTargetPresetUrl("index.html"))}
                         className="rounded-lg border border-[#BDD6EE] bg-white px-3 py-1 text-xs font-semibold text-[#081426] hover:bg-[#F4F9FF] whitespace-nowrap"
                       >
-                        Switch to TaskBox Demo
+                        TaskBox Demo
+                      </button>
+                    )}
+                    {!isBuiltInNotes && (
+                      <button
+                        type="button"
+                        onClick={() => setUrl(getTargetPresetUrl("notes-demo.html"))}
+                        className="rounded-lg border border-[#BDD6EE] bg-white px-3 py-1 text-xs font-semibold text-[#081426] hover:bg-[#F4F9FF] whitespace-nowrap"
+                      >
+                        QuickNotes Demo
                       </button>
                     )}
                     <a
                       href={targetPreviewUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#FF5E7E] hover:underline whitespace-nowrap"
+                      className="inline-flex items-center gap-1 pl-1 text-xs font-semibold text-[#FF5E7E] hover:underline whitespace-nowrap"
                     >
                       Open standalone <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   </div>
                 </div>
-                {!isBuiltInTaskBox && (
+                {!isBuiltInDemo && (
                   <div className="border-b border-[#DCEAF7] bg-[#F4F9FF] px-5 py-2 text-[11px] text-[#355070]">
                     Some external sites block embedded iframes via <span className="font-mono">X-Frame-Options</span> or CSP. If blank, use &quot;Open standalone&quot; — the Playwright agent still runs against the live site normally.
                   </div>

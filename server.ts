@@ -143,7 +143,10 @@ async function createApp() {
   } else {
     const distDir = path.resolve("dist");
     app.use(express.static(distDir));
-    app.get("*", (_req: Request, res: Response) => {
+    app.use((req: Request, res: Response) => {
+      if (req.path.startsWith("/api/")) {
+        return res.status(404).json({ error: `API route not found: ${req.path}` });
+      }
       res.sendFile(path.join(distDir, "index.html"));
     });
   }
