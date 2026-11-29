@@ -1274,33 +1274,62 @@ export default function App() {
             </div>
           )}
 
-          {activeTab === "target" && (
-            <section className="overflow-hidden rounded-2xl border border-white/80 bg-white/85 backdrop-blur-md">
-              <div className="flex items-center justify-between border-b border-[#DCEAF7] px-5 py-3.5">
-                <div>
-                  <h2 className="text-sm font-bold text-[#081426]">
-                    Target App Preview (TaskBox)
-                  </h2>
-                  <p className="text-xs text-[#355070]">
-                    Valid login: admin / 1234 · Served locally at /target-app/index.html
-                  </p>
+          {activeTab === "target" && (() => {
+            const trimmedUrl = url.trim();
+            const isValidPreviewUrl =
+              trimmedUrl.startsWith("http://") ||
+              trimmedUrl.startsWith("https://") ||
+              trimmedUrl.startsWith("/");
+            const targetPreviewUrl = isValidPreviewUrl ? trimmedUrl : "/target-app/index.html";
+            const isBuiltInTaskBox = targetPreviewUrl.includes("/target-app/index.html");
+
+            return (
+              <section className="overflow-hidden rounded-2xl border border-white/80 bg-white/85 backdrop-blur-md">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCEAF7] px-5 py-3.5">
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-bold text-[#081426]">
+                      {isBuiltInTaskBox ? "Target App Preview (TaskBox Demo)" : "Target App Preview"}
+                    </h2>
+                    <p className="truncate text-xs text-[#355070]">
+                      {isBuiltInTaskBox
+                        ? `Valid login: admin / 1234 · ${targetPreviewUrl}`
+                        : targetPreviewUrl}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    {!isBuiltInTaskBox && (
+                      <button
+                        type="button"
+                        onClick={() => setUrl(getDefaultTargetUrl())}
+                        className="rounded-lg border border-[#BDD6EE] bg-white px-3 py-1 text-xs font-semibold text-[#081426] hover:bg-[#F4F9FF] whitespace-nowrap"
+                      >
+                        Switch to TaskBox Demo
+                      </button>
+                    )}
+                    <a
+                      href={targetPreviewUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#FF5E7E] hover:underline whitespace-nowrap"
+                    >
+                      Open standalone <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
                 </div>
-                <a
-                  href="/target-app/index.html"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#FF5E7E] hover:underline whitespace-nowrap"
-                >
-                  Open standalone <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </div>
-              <iframe
-                title="TaskBox Target App"
-                src="/target-app/index.html"
-                className="h-[540px] w-full border-0 bg-slate-100"
-              />
-            </section>
-          )}
+                {!isBuiltInTaskBox && (
+                  <div className="border-b border-[#DCEAF7] bg-[#F4F9FF] px-5 py-2 text-[11px] text-[#355070]">
+                    Some external sites block embedded iframes via <span className="font-mono">X-Frame-Options</span> or CSP. If blank, use &quot;Open standalone&quot; — the Playwright agent still runs against the live site normally.
+                  </div>
+                )}
+                <iframe
+                  key={targetPreviewUrl}
+                  title="Target App Preview"
+                  src={targetPreviewUrl}
+                  className="h-[540px] w-full border-0 bg-slate-100"
+                />
+              </section>
+            );
+          })()}
         </main>
       </div>
 
