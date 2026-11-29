@@ -54,6 +54,26 @@ async function createApp() {
     res.json(runs);
   });
 
+  app.delete("/api/runs", (_req: Request, res: Response) => {
+    const reportsDir = path.resolve("reports");
+    if (fs.existsSync(reportsDir)) {
+      for (const file of fs.readdirSync(reportsDir)) {
+        if ((file.startsWith("run_") && file.endsWith(".json")) || (file.startsWith("report_") && file.endsWith(".html"))) {
+          fs.rmSync(path.join(reportsDir, file), { force: true });
+        }
+      }
+      const shotsDir = path.join(reportsDir, "screenshots");
+      if (fs.existsSync(shotsDir)) {
+        for (const shot of fs.readdirSync(shotsDir)) {
+          if (shot.endsWith(".png")) {
+            fs.rmSync(path.join(shotsDir, shot), { force: true });
+          }
+        }
+      }
+    }
+    res.json({ ok: true });
+  });
+
   app.post("/api/run", async (req: Request, res: Response) => {
     const targetUrl = typeof req.body?.url === "string" ? req.body.url.trim() : "";
     const iterations = Math.min(10, Math.max(1, Math.floor(Number(req.body?.iterations) || 1)));

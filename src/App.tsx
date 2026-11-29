@@ -8,6 +8,7 @@ import {
   Play,
   RefreshCw,
   Search,
+  Trash2,
   Trophy,
   X,
   XCircle,
@@ -138,6 +139,24 @@ export default function App() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(blobUrl);
+  }
+
+  async function handleClearWorkspace() {
+    if (isRunning || isEvaluating) return;
+    setLogs([]);
+    setErrorMsg(null);
+    setCurrentReport(null);
+    setPastRuns([]);
+    setSearchQuery("");
+    setVerdictFilter("all");
+    setHighlightedBugIdx(null);
+    setLightboxShot(null);
+
+    try {
+      await fetch("/api/runs", { method: "DELETE" });
+    } catch {
+      // Non-fatal if server request fails
+    }
   }
 
   async function loadInitialData() {
@@ -619,6 +638,21 @@ export default function App() {
                       <Trophy className="h-4 w-4 text-[#FF5E7E]" />
                     )}
                     {isEvaluating ? "Evaluating..." : "Run 3x Eval"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleClearWorkspace}
+                    disabled={
+                      isRunning ||
+                      isEvaluating ||
+                      (logs.length === 0 && !currentReport && pastRuns.length === 0 && !errorMsg)
+                    }
+                    title="Clear logs, active report, and saved run history"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#BDD6EE] bg-white/90 px-3.5 text-sm font-semibold text-[#355070] transition-all duration-150 hover:border-[#FDA4AF] hover:bg-[#FFF1F2] hover:text-[#E11D48] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Clear
                   </button>
                 </div>
               </div>
