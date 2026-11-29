@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -66,7 +66,66 @@ function severityDotClass(severity: string): string {
   }
 }
 
-export default function App() {
+interface ErrorBoundaryProps {
+  children: ReactNode;
+  onReset?: () => void;
+  title?: string;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { hasError: false, errorMessage: "" };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Handled gracefully by fallback UI
+  }
+
+  handleRecover = () => {
+    this.setState({ hasError: false, errorMessage: "" });
+    this.props.onReset?.();
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-2xl border border-[#FDA4AF] bg-[#FFF1F2]/95 p-6 text-[#9F1239] shadow-xs">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#E11D48]" />
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-bold text-[#881337]">
+                {this.props.title ?? "Unable to render this view"}
+              </h2>
+              <p className="mt-1 break-words font-mono text-xs text-[#9F1239]">
+                {this.state.errorMessage || "Unexpected rendering error."}
+              </p>
+              <button
+                type="button"
+                onClick={this.handleRecover}
+                className="mt-3 rounded-lg border border-[#FDA4AF] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#881337] hover:bg-[#FFF5F7]"
+              >
+                Reset View
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function QaDashboard() {
   const [url, setUrl] = useState<string>(getDefaultTargetUrl);
   const [iterations, setIterations] = useState<number>(1);
   const [stepLimit, setStepLimit] = useState<number>(12);
@@ -298,13 +357,16 @@ export default function App() {
   }
 
   const failedTests: TestedCase[] = useMemo(
-    () => currentReport?.tests.filter((t) => t.verdict.verdict === "fail") ?? [],
+    () =>
+      currentReport?.tests?.filter(
+        (t) => (t?.verdict?.verdict ?? "unjudged") === "fail"
+      ) ?? [],
     [currentReport]
   );
 
   const completionStats = useMemo(() => {
-    const total = currentReport?.summary.total ?? 0;
-    const completed = currentReport?.tests.filter((t) => !t.result.error).length ?? 0;
+    const total = currentReport?.summary?.total ?? 0;
+    const completed = currentReport?.tests?.filter((t) => !t?.result?.error).length ?? 0;
     const percentage = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
     return { completed, total, percentage };
   }, [currentReport]);
@@ -313,11 +375,12 @@ export default function App() {
     const list = currentReport?.tests ?? [];
     const q = searchQuery.trim().toLowerCase();
     return list.filter((item) => {
-      if (verdictFilter !== "all" && item.verdict.verdict !== verdictFilter) return false;
+      const verdictStatus = item?.verdict?.verdict ?? "unjudged";
+      if (verdictFilter !== "all" && verdictStatus !== verdictFilter) return false;
       if (!q) return true;
       return (
-        item.test.name.toLowerCase().includes(q) ||
-        item.verdict.reason.toLowerCase().includes(q)
+        (item?.test?.name ?? "").toLowerCase().includes(q) ||
+        (item?.verdict?.reason ?? "").toLowerCase().includes(q)
       );
     });
   }, [currentReport, verdictFilter, searchQuery]);
@@ -687,7 +750,12 @@ export default function App() {
                   </button>
                 </div>
               ) : (
-                <>
+                <ErrorBoundary
+                  key={currentReport.id}
+                  title="Could not render this QA run report"
+                  onReset={() => setCurrentReport(null)}
+                >
+                  <>
                   {/* Run Summary Header & Export Actions */}
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/80 bg-white/80 px-5 py-3.5 backdrop-blur-md">
                     <div className="min-w-0">
@@ -932,16 +1000,16 @@ export default function App() {
                               <div className="flex shrink-0 items-center gap-3 text-xs">
                                 <span
                                   className={`inline-flex items-center gap-1.5 font-semibold uppercase ${severityTextClass(
-                                    item.verdict.severity
+                                    item.verdict?.severity ?? "low"
                                   )}`}
                                 >
                                   <span
                                     className={`h-2 w-2 rounded-full ${severityDotClass(
-                                      item.verdict.severity
+                                      item.verdict?.severity ?? "low"
                                     )}`}
                                     aria-hidden="true"
                                   />
-                                  {item.verdict.severity}
+                                  {item.verdict?.severity ?? "low"}
                                 </span>
                                 <span className="text-[#BDD6EE]" aria-hidden="true">
                                   ·
@@ -955,12 +1023,13 @@ export default function App() {
                         </div>
 
                         {failedTests.map((item, idx) => {
-                          const shotSrc = item.result.screenshot_base64
+                          const shotSrc = item.result?.screenshot_base64
                             ? `data:image/png;base64,${item.result.screenshot_base64}`
-                            : item.result.screenshot
+                            : item.result?.screenshot
                               ? `/${item.result.screenshot}`
                               : null;
                           const isHighlighted = highlightedBugIdx === idx;
+                          const severity = item.verdict?.severity ?? "low";
 
                           return (
                             <article
@@ -969,27 +1038,27 @@ export default function App() {
                             >
                               <div className="flex flex-wrap items-baseline justify-between gap-2">
                                 <h3 className="text-base font-bold text-[#081426]">
-                                  {idx + 1}. {item.test.name}
+                                  {idx + 1}. {item.test?.name ?? "Unnamed test"}
                                 </h3>
                                 <div className="flex items-center gap-2 text-xs font-semibold">
                                   <span
                                     className={`inline-flex items-center gap-1.5 ${severityTextClass(
-                                      item.verdict.severity
+                                      severity
                                     )}`}
                                   >
                                     <span
                                       className={`h-2 w-2 rounded-full ${severityDotClass(
-                                        item.verdict.severity
+                                        severity
                                       )}`}
                                       aria-hidden="true"
                                     />
-                                    {item.verdict.severity.toUpperCase()} SEVERITY
+                                    {severity.toUpperCase()} SEVERITY
                                   </span>
                                   <span aria-hidden="true" className="text-[#BDD6EE]">
                                     ·
                                   </span>
                                   <span className="font-mono text-[#355070] tabular-nums">
-                                    {item.test.steps.length} steps
+                                    {item.test?.steps?.length ?? 0} steps
                                   </span>
                                 </div>
                               </div>
@@ -998,11 +1067,11 @@ export default function App() {
                                 <div className="space-y-3 text-sm text-[#233E5E] lg:col-span-7">
                                   <div>
                                     <span className="font-semibold text-[#081426]">Expected: </span>
-                                    {item.test.expected}
+                                    {item.test?.expected ?? "—"}
                                   </div>
                                   <div>
                                     <span className="font-semibold text-[#081426]">Actual: </span>
-                                    {item.verdict.reason}
+                                    {item.verdict?.reason ?? "No judge reason recorded."}
                                   </div>
                                   <div
                                     ref={(el) => {
@@ -1121,7 +1190,10 @@ export default function App() {
                             </tr>
                           ) : (
                             filteredTests.map((item, idx) => {
-                              const isFail = item.verdict.verdict === "fail";
+                              const verdictStatus: string = item?.verdict?.verdict ?? "unjudged";
+                              const isFail = verdictStatus === "fail";
+                              const isUnjudged = verdictStatus === "unjudged";
+                              const severity = item?.verdict?.severity ?? "low";
                               const failedIdx = isFail ? failedTests.indexOf(item) : -1;
                               return (
                                 <tr
@@ -1134,12 +1206,16 @@ export default function App() {
                                   }`}
                                 >
                                   <td className="px-4 py-3 font-medium text-[#081426]">
-                                    {item.test.name}
+                                    {item.test?.name ?? "Unnamed test"}
                                   </td>
                                   <td className="px-4 py-3 whitespace-nowrap">
                                     {isFail ? (
                                       <span className="inline-flex items-center gap-1 font-semibold text-[#E11D48]">
                                         <XCircle className="h-4 w-4" /> Fail
+                                      </span>
+                                    ) : isUnjudged ? (
+                                      <span className="inline-flex items-center gap-1 font-semibold text-[#B45309]">
+                                        <AlertTriangle className="h-4 w-4" /> Unjudged
                                       </span>
                                     ) : (
                                       <span className="inline-flex items-center gap-1 font-semibold text-[#059669]">
@@ -1150,13 +1226,15 @@ export default function App() {
                                   <td
                                     className={`px-4 py-3 text-xs font-semibold uppercase ${
                                       isFail
-                                        ? severityTextClass(item.verdict.severity)
+                                        ? severityTextClass(severity)
                                         : "text-[#7A94B3]"
                                     }`}
                                   >
-                                    {isFail ? item.verdict.severity : "—"}
+                                    {isFail ? severity : "—"}
                                   </td>
-                                  <td className="px-4 py-3 text-[#355070]">{item.verdict.reason}</td>
+                                  <td className="px-4 py-3 text-[#355070]">
+                                    {item?.verdict?.reason ?? (isUnjudged ? "Not judged." : "—")}
+                                  </td>
                                 </tr>
                               );
                             })
@@ -1166,6 +1244,7 @@ export default function App() {
                     </div>
                   </section>
                 </>
+                </ErrorBoundary>
               )}
             </div>
           )}
@@ -1439,5 +1518,13 @@ export default function App() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary title="AI QA Engineer encountered a display error">
+      <QaDashboard />
+    </ErrorBoundary>
   );
 }
