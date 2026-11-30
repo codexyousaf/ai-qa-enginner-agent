@@ -1,10 +1,47 @@
 import "dotenv/config";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 import express, { type Request, type Response } from "express";
+import { chromium } from "playwright-core";
+import { findChromiumExecutable } from "./src/agent/browser.ts";
 import { loadLatestEvalResults, loadPlantedBugs, runEvalBenchmark } from "./src/agent/evalRunner.ts";
 import { runQaSession } from "./src/agent/runner.ts";
 import type { ProgressEvent, RunReport } from "./src/agent/types.ts";
+
+const execFileAsync = promisify(execFile);
+let chromiumReadyPromise: Promise<void> | null = null;
+
+async function ensureChromiumInstalled(): Promise<void> {
+  if (!chromiumReadyPromise) {
+    chromiumReadyPromise = (async () => {
+      const candidate = findChromiumExecutable();
+      let defaultExecPath: string | undefined;
+      try {
+        defaultExecPath = chromium.executablePath();
+      } catch {
+        defaultExecPath = undefined;
+      }
+
+      const hasBrowser =
+        Boolean(candidate && fs.existsSync(candidate)) ||
+        Boolean(defaultExecPath && fs.existsSync(defaultExecPath));
+
+      if (hasBrowser) {
+        return;
+      }
+
+      console.log("[Playwright] Chromium executable not found. Running: npx playwright install chromium");
+      await execFileAsync("npx", ["playwright", "install", "chromium"]);
+      console.log("[Playwright] Chromium installation complete.");
+    })().catch((err) => {
+      chromiumReadyPromise = null;
+      throw err;
+    });
+  }
+  return chromiumReadyPromise;
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = "0.0.0.0";
@@ -99,6 +136,7 @@ async function createApp() {
     res.flushHeaders();
 
     try {
+      await ensureChromiumInstalled();
       for (let iter = 1; iter <= iterations; iter++) {
         if (iterations > 1) {
           sendSse(res, {
@@ -154,6 +192,7 @@ async function createApp() {
     res.flushHeaders();
 
     try {
+      await ensureChromiumInstalled();
       await runEvalBenchmark(targetUrl, runsCount, (ev) => sendSse(res, ev));
     } catch (err) {
       sendSse(res, {

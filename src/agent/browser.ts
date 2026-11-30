@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { chromium, type Browser } from "playwright-core";
 
-function findChromiumExecutable(): string | undefined {
+export function findChromiumExecutable(): string | undefined {
   const candidates: string[] = [];
   const browsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH || "/ms-playwright";
 
