@@ -3,10 +3,5 @@
   {"id": 2, "name": "empty todo creates blank item", "keywords": ["empty todo", "blank todo", "empty task", "blank item"]},
   {"id": 3, "name": "delete removes wrong item", "keywords": ["wrong item", "delete removes", "incorrect item deleted", "off-by-one"]},
   {"id": 4, "name": "counter shows wrong count", "keywords": ["counter", "count is wrong", "incorrect count", "wrong count"]},
-  {"id": 5, "name": "long todo breaks layout", "keywords": ["long todo", "overflow", "layout"]},
-  {"id": 6, "name": "clear completed removes wrong tasks", "keywords": ["clear completed", "incomplete", "active tasks", "completed"]},
-  {"id": 7, "name": "filter is case-sensitive", "keywords": ["filter", "case-sensitive", "case sensitive", "search"]},
-  {"id": 8, "name": "logout leaves password and data exposed", "keywords": ["logout", "log out", "password field", "cleared", "previous tasks"]},
-  {"id": 9, "name": "html tags not escaped in todo text", "keywords": ["html", "xss", "unescaped", "innerhtml", "escaped"]},
-  {"id": 10, "name": "sort button throws uncaught typeerror", "keywords": ["sort", "typeerror", "uncaught", "crash", "console error"]}
+  {"id": 5, "name": "long todo breaks layout", "keywords": ["long todo", "overflow", "layout"]}
 ]

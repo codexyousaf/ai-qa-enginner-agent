@@ -16,6 +16,15 @@ function sendSse(res: Response, event: ProgressEvent): void {
 async function createApp() {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
+  app.use((req: Request, res: Response, next) => {
+    res.setHeader("Access-Control-Allow-Origin", process.env.ALLOWED_ORIGIN?.trim() || "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    if (req.method === "OPTIONS") {
+      return res.sendStatus(204);
+    }
+    next();
+  });
 
   // Serve the built-in buggy target apps (TaskBox & QuickNotes) from public/target-app
   app.use("/target-app", express.static(path.resolve("public/target-app")));
@@ -77,7 +86,9 @@ async function createApp() {
   app.post("/api/run", async (req: Request, res: Response) => {
     const targetUrl = typeof req.body?.url === "string" ? req.body.url.trim() : "";
     const iterations = Math.min(10, Math.max(1, Math.floor(Number(req.body?.iterations) || 1)));
-    const maxSteps = Math.min(30, Math.max(1, Math.floor(Number(req.body?.maxSteps) || 12)));
+    const maxSteps = Math.min(30, Math.max(1, Math.floor(Number(req.body?.maxSteps) || 10)));
+    const bugFocus =
+      typeof req.body?.bugFocus === "string" ? req.body.bugFocus.trim().slice(0, 500) : "";
     if (!targetUrl) {
       return res.status(400).json({ error: "A valid target URL is required." });
     }
@@ -99,7 +110,8 @@ async function createApp() {
 
         await runQaSession(targetUrl, {
           maxExploreSteps: maxSteps,
-          maxTests: 12,
+          maxTests: 5,
+          bugFocus: bugFocus || undefined,
           onProgress: (ev) => {
             if (iterations > 1 && ev.type !== "complete") {
               sendSse(res, {

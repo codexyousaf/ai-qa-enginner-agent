@@ -33,6 +33,13 @@ import type {
 type ActiveTab = "report" | "explore" | "eval" | "target";
 type VerdictFilter = "all" | "fail" | "pass";
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+
+function apiUrl(assetOrApiPath: string): string {
+  const normalized = assetOrApiPath.startsWith("/") ? assetOrApiPath : `/${assetOrApiPath}`;
+  return API_BASE ? `${API_BASE}${normalized}` : normalized;
+}
+
 function getTargetPresetUrl(fileName: string): string {
   if (typeof window !== "undefined") {
     return `${window.location.origin}/target-app/${fileName}`;
@@ -127,8 +134,9 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
 function QaDashboard() {
   const [url, setUrl] = useState<string>(getDefaultTargetUrl);
+  const [bugFocus, setBugFocus] = useState<string>("");
   const [iterations, setIterations] = useState<number>(1);
-  const [stepLimit, setStepLimit] = useState<number>(12);
+  const [stepLimit, setStepLimit] = useState<number>(10);
   const [activeIteration, setActiveIteration] = useState<number>(0);
   const [isRunning, setIsRunning] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
@@ -212,7 +220,7 @@ function QaDashboard() {
     setLightboxShot(null);
 
     try {
-      await fetch("/api/runs", { method: "DELETE" });
+      await fetch(apiUrl("/api/runs"), { method: "DELETE" });
     } catch {
       // Non-fatal if server request fails
     }
@@ -221,8 +229,8 @@ function QaDashboard() {
   async function loadInitialData() {
     try {
       const [runsRes, evalRes] = await Promise.all([
-        fetch("/api/runs"),
-        fetch("/api/eval/latest"),
+        fetch(apiUrl("/api/runs")),
+        fetch(apiUrl("/api/eval/latest")),
       ]);
       if (runsRes.ok) {
         const runs = (await runsRes.json()) as RunReport[];
@@ -249,7 +257,7 @@ function QaDashboard() {
     body: Record<string, unknown>,
     onEvent: (event: ProgressEvent) => void
   ) {
-    const resp = await fetch(endpoint, {
+    const resp = await fetch(apiUrl(endpoint), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -257,6 +265,12 @@ function QaDashboard() {
 
     if (!resp.ok) {
       const errData = (await resp.json().catch(() => ({}))) as { error?: string };
+      if (resp.status === 404) {
+        throw new Error(
+          errData.error ||
+            "Backend API not found (404). Vercel static hosting does not run the Playwright Express server (server.ts) — deploy server.ts on a Node host (e.g. Cloud Run/Render/Railway) and set VITE_API_BASE_URL, or use the Shared App URL."
+        );
+      }
       throw new Error(errData.error || `Request failed (${resp.status})`);
     }
 
@@ -294,7 +308,8 @@ function QaDashboard() {
   async function handleRunAgent() {
     if (!url.trim() || isRunning || isEvaluating) return;
     const count = Math.min(10, Math.max(1, Math.floor(iterations) || 1));
-    const maxSteps = Math.min(30, Math.max(1, Math.floor(stepLimit) || 12));
+    const maxSteps = Math.min(30, Math.max(1, Math.floor(stepLimit) || 10));
+    const focus = bugFocus.trim();
     setIsRunning(true);
     setActiveIteration(1);
     setErrorMsg(null);
@@ -304,7 +319,12 @@ function QaDashboard() {
     try {
       await streamSseEndpoint(
         "/api/run",
-        { url: url.trim(), iterations: count, maxSteps },
+        {
+          url: url.trim(),
+          iterations: count,
+          maxSteps,
+          ...(focus ? { bugFocus: focus } : {}),
+        },
         (event) => {
           setLogs((prev) => [...prev, event]);
           if (
@@ -448,7 +468,7 @@ function QaDashboard() {
           <div className="flex items-center shrink-0">
             {currentReport?.report_html_path ? (
               <a
-                href={`/${currentReport.report_html_path}`}
+                href={apiUrl(currentReport.report_html_path)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#BDD6EE] bg-white/85 px-3.5 py-1.5 text-xs font-semibold text-[#081426] transition-colors hover:bg-white whitespace-nowrap shrink-0"
@@ -600,7 +620,7 @@ function QaDashboard() {
                         onClick={() => setUrl(getTargetPresetUrl("index.html"))}
                         className="rounded border border-[#BDD6EE] bg-white/80 px-2 py-0.5 font-medium text-[#081426] hover:bg-white disabled:opacity-50"
                       >
-                        TaskBox (10 bugs)
+                        TaskBox (5 bugs)
                       </button>
                       <button
                         type="button"
@@ -608,7 +628,7 @@ function QaDashboard() {
                         onClick={() => setUrl(getTargetPresetUrl("notes-demo.html"))}
                         className="rounded border border-[#BDD6EE] bg-white/80 px-2 py-0.5 font-medium text-[#081426] hover:bg-white disabled:opacity-50"
                       >
-                        QuickNotes (10 bugs)
+                        QuickNotes (5 bugs)
                       </button>
                     </div>
                   </div>
@@ -720,6 +740,30 @@ function QaDashboard() {
                 </div>
               </div>
 
+              <div className="mt-3">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="bug-focus"
+                    className="text-xs font-semibold text-[#233E5E]"
+                  >
+                    Bugs to Look For <span className="font-normal text-[#4C688A]">(Optional)</span>
+                  </label>
+                  <span className="text-[11px] text-[#4C688A]">
+                    Leave blank for an automatic 5-bug scan, or specify particular bugs/flows to check
+                  </span>
+                </div>
+                <input
+                  id="bug-focus"
+                  type="text"
+                  maxLength={500}
+                  value={bugFocus}
+                  disabled={isRunning || isEvaluating}
+                  onChange={(e) => setBugFocus(e.target.value)}
+                  placeholder="Optional: e.g., empty password login, wrong item delete, counter mismatch, layout overflow..."
+                  className="w-full rounded-lg border border-[#BDD6EE] bg-white/90 px-3.5 py-2 text-sm text-[#081426] placeholder:text-[#6B86A6] focus:border-[#FF5E7E] focus:bg-white focus:outline-none disabled:opacity-50"
+                />
+              </div>
+
               {errorMsg && (
                 <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#FDA4AF] bg-[#FFF1F2]/95 px-3.5 py-2.5 text-sm text-[#9F1239]">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -777,7 +821,7 @@ function QaDashboard() {
                       </button>
                       {currentReport.report_html_path && (
                         <a
-                          href={`/${currentReport.report_html_path}`}
+                          href={apiUrl(currentReport.report_html_path)}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1.5 rounded-lg border border-[#BDD6EE] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#081426] transition-colors hover:bg-[#EFF6FD] whitespace-nowrap shrink-0"
@@ -1026,7 +1070,7 @@ function QaDashboard() {
                           const shotSrc = item.result?.screenshot_base64
                             ? `data:image/png;base64,${item.result.screenshot_base64}`
                             : item.result?.screenshot
-                              ? `/${item.result.screenshot}`
+                              ? apiUrl(item.result.screenshot)
                               : null;
                           const isHighlighted = highlightedBugIdx === idx;
                           const severity = item.verdict?.severity ?? "low";
@@ -1374,7 +1418,7 @@ function QaDashboard() {
                             </span>
                           </div>
                           <a
-                            href={`/${r.report_html_path}`}
+                            href={apiUrl(r.report_html_path)}
                             target="_blank"
                             rel="noreferrer"
                             className="text-xs font-semibold text-[#FF5E7E] hover:underline whitespace-nowrap"

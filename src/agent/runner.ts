@@ -16,6 +16,7 @@ function formatTimestampId(date: Date): string {
 export interface RunOptions {
   maxExploreSteps?: number;
   maxTests?: number;
+  bugFocus?: string;
   onProgress?: (event: ProgressEvent) => void;
 }
 
@@ -27,13 +28,17 @@ export async function runQaSession(url: string, options: RunOptions = {}): Promi
 
   const startedDate = new Date();
   const runId = formatTimestampId(startedDate);
-  const maxExploreSteps = options.maxExploreSteps ?? 12;
-  const maxTests = options.maxTests ?? 12;
+  const maxExploreSteps = options.maxExploreSteps ?? 10;
+  const maxTests = options.maxTests ?? 5;
+  const bugFocus = options.bugFocus?.trim() || undefined;
   const emit = options.onProgress ?? (() => {});
 
   fs.mkdirSync("reports/screenshots", { recursive: true });
 
   emit({ type: "status", message: `Launching headless Chromium for ${url}...` });
+  if (bugFocus) {
+    emit({ type: "status", message: `Custom bug focus active: ${bugFocus}` });
+  }
   const browser = await launchBrowser();
 
   try {
@@ -41,19 +46,25 @@ export async function runQaSession(url: string, options: RunOptions = {}): Promi
     const page = await context.newPage();
 
     emit({ type: "status", message: "Exploring application screens and interactive controls..." });
-    const { log: exploreLog, discoveredStates } = await explore(page, url, maxExploreSteps, (step) => {
-      const target = [step.selector, step.value !== undefined ? `"${step.value}"` : ""]
-        .filter(Boolean)
-        .join(" ");
-      const detail = step.error
-        ? `ERR: ${step.error}`
-        : step.reason || "";
-      emit({
-        type: "explore",
-        message: `Step #${step.step}: ${step.action}${target ? ` ${target}` : ""}${detail ? ` — ${detail}` : ""}`,
-        data: step,
-      });
-    });
+    const { log: exploreLog, discoveredStates } = await explore(
+      page,
+      url,
+      maxExploreSteps,
+      (step) => {
+        const target = [step.selector, step.value !== undefined ? `"${step.value}"` : ""]
+          .filter(Boolean)
+          .join(" ");
+        const detail = step.error
+          ? `ERR: ${step.error}`
+          : step.reason || "";
+        emit({
+          type: "explore",
+          message: `Step #${step.step}: ${step.action}${target ? ` ${target}` : ""}${detail ? ` — ${detail}` : ""}`,
+          data: step,
+        });
+      },
+      bugFocus
+    );
 
     if (discoveredStates.length === 0) {
       discoveredStates.push(await readPage(page));
@@ -64,7 +75,7 @@ export async function runQaSession(url: string, options: RunOptions = {}): Promi
       message: `Discovered ${discoveredStates.length} screen state(s). Generating QA test suite...`,
     });
 
-    const tests = await generateTests(discoveredStates, exploreLog, maxTests);
+    const tests = await generateTests(discoveredStates, exploreLog, maxTests, bugFocus);
     emit({
       type: "tests_planned",
       message: `Planned ${tests.length} test case(s). Executing in Playwright...`,

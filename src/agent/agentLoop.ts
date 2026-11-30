@@ -26,7 +26,8 @@ export async function explore(
   page: Page,
   baseUrl: string,
   maxSteps = 10,
-  onStep?: (step: ExploreStep) => void
+  onStep?: (step: ExploreStep) => void,
+  bugFocus?: string
 ): Promise<{
   log: ExploreStep[];
   discoveredStates: PageState[];
@@ -59,6 +60,10 @@ export async function explore(
       )
       .join("\n");
 
+    const focusNote = bugFocus?.trim()
+      ? `\nOptional user bug focus to prioritize exploring:\n${bugFocus.trim()}\n`
+      : "";
+
     const userPrompt = `Current page state:
 ${JSON.stringify({
   url: currentState.url,
@@ -68,7 +73,7 @@ ${JSON.stringify({
 })}
 
 Recent steps:
-${historySummary || "(none yet)"}
+${historySummary || "(none yet)"}${focusNote}
 
 Pick ONE next action (or "done" if you have already explored the app's screens and controls).`;
 
